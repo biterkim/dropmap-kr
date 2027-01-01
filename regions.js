@@ -166,12 +166,12 @@ async function handleRegion(btn){
       return;
     }else if(action==='delete'&&s.nickname){
       const scope=s.local?'이 브라우저에서':'모든 사용자의 공개 목록에서';
-      const ok=await confirmRegion('등록 지역 삭제',s.name+' 지역을 '+scope+' 삭제합니다. 되돌릴 수 없습니다.'+(!s.local&&!s.locked?' 비밀번호 없이 등록된 지역이라 운영자만 삭제할 수 있습니다.':''),'삭제',{
-        password:s.local?'':s.locked?'비밀번호':'운영자 비밀번호',
+      const ok=await confirmRegion('등록 지역 삭제',s.name+' 지역을 '+scope+' 삭제합니다. 되돌릴 수 없습니다.'+(!s.local&&!s.locked?' 비밀번호 없이 등록된 지역이라 누구나 삭제할 수 있습니다.':''),'삭제',{
+        password:!s.local&&s.locked?'비밀번호':'',
         run:async password=>{
           if(s.local)return writeSetting('local-'+dir,localRows(dir).filter(r=>r.id!==key),true);
-          if(!password)throw new Error('비밀번호를 입력하세요.');
-          await sendPlace({...address,action,password});
+          if(s.locked&&!password)throw new Error('비밀번호를 입력하세요.');
+          await sendPlace({...address,action,...(s.locked?{password}:{})});
           community[dir]=(community[dir]||[]).filter(p=>p.id!==key);
         }
       });

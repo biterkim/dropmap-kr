@@ -102,7 +102,7 @@ function beginRegistration(){
   cancel();changeMode('register');
   if(small())canvas.scrollIntoView({block:'center'});
 }
-const lockNote='수정하거나 삭제하려면 비밀번호가 필요합니다. 비워 두면 운영자만 할 수 있고, 잊은 비밀번호는 찾을 수 없습니다.';
+const lockNote='수정하거나 삭제하려면 비밀번호가 필요합니다. 비워 두면 누구나 삭제할 수 있고 수정은 운영자만 할 수 있습니다. 잊은 비밀번호는 찾을 수 없습니다.';
 function checkPass(text){
   if(text&&(text.length<4||text.length>32))throw new Error('비밀번호는 4~32자로 입력하세요.');
   return text;
