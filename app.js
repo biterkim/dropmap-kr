@@ -20,6 +20,7 @@ const paths = {
   fire:'<path fill="currentColor" stroke="none" d="M12 1c.5 5-7 6-7 13.1a7.6 7.6 0 0 0 15.2 0c0-3.9-2.3-6.5-3.4-7.5 0 2.5-1.1 3.6-1.8 3.9 1-4.1-1.2-7.5-3-9.5Zm.5 20c-4 0-4.3-4.7-1-7.5 0 2 1.1 2.7 1.6 3.2.6-.8 1-1.5 1-2.3 2.9 3.6 1.4 6.6-1.6 6.6Z"/>',
   bars:'<path stroke-width="3.6" d="M4 19v-4m7 4V9"/><path opacity=".35" stroke-width="3.6" d="M18 19V4"/>',
   shield:'<path d="m12 2 8 3v6c0 6-8 11-8 11S4 17 4 11V5Z"/><path d="m9 12 2 2 4-5"/>',
+  flag:'<path d="M5 22V3M5 4h13l-3.5 4.5L18 13H5"/>',
   target:'<circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="2"/><path d="M12 1v4m0 14v4M1 12h4m14 0h4"/>',
   direction:'<path d="m3 11 18-8-8 18-2-8Z"/>'
 };
@@ -189,7 +190,7 @@ function paint() {
     pins.replaceChildren();
     if(mode==='register'&&picked){
       const p=screen(picked);
-      $('overlay').insertAdjacentHTML('beforeend',`<circle cx="${p.x}" cy="${p.y}" r="10" stroke="white" stroke-width="3" fill="var(--gold)"/>`);
+      $('overlay').insertAdjacentHTML('beforeend',`<circle cx="${p.x}" cy="${p.y}" r="${spotSize()/8*view.side/SIZE}" stroke="#68f2b2" stroke-width="2" fill="#68f2b233"/><circle cx="${p.x}" cy="${p.y}" r="10" stroke="white" stroke-width="3" fill="var(--gold)"/>`);
     }
     return;
   }
@@ -231,6 +232,7 @@ function paint() {
       }
     }
     const d=`M${slot.x} ${slot.y} L${p.x} ${p.y}`;
+    if(s.radius)leaders+=`<circle cx="${p.x}" cy="${p.y}" r="${s.radius/8*side/SIZE}" stroke="${clr}" stroke-width="1.8" stroke-dasharray="5 4" fill="${clr}" fill-opacity=".12"/>`;
     leaders+=`<path d="${d}" stroke="#10151b" stroke-width="4"/><path d="${d}" stroke="${clr}" stroke-width="2"/>
       <circle cx="${p.x}" cy="${p.y}" r="${detail?2.6:5}" fill="${clr}" stroke="#0a1018" stroke-width="1.5"/>`;
     let marker=$('pin'+s.id);
@@ -259,7 +261,7 @@ function paint() {
     marker.title=zone?(focusStop?'지도 전체 보기':'추천 경로 확대'):s.farm?'차량과 파밍지 확대':!s.roofs?s.name:focusStop!==s.id?'건물군 확대':stops.length>1?'팀 위치 보기':'지도 전체 보기';
     marker.style.setProperty('--clr',clr);
     marker.style.left=slot.x+'px';marker.style.top=slot.y+'px';
-    const caption=zone?(s.nickname?esc(s.nickname):'기본 자리'):s.farm?`차량 확보 → ${esc(s.farm.name)} · ${Math.round(s.drive*1000)}m${roadText(s.trip)}`:
+    const caption=zone?(s.custom?'직접 지정':s.nickname?esc(s.nickname):'기본 자리'):s.farm?`차량 확보 → ${esc(s.farm.name)} · ${Math.round(s.drive*1000)}m${roadText(s.trip)}`:
       `${s.roofs?'소도시 · ':''}${s.capacity}인 권장${s.nickname?' · '+esc(s.nickname):''}`;
     marker.innerHTML=(s.members.length?badges(s.members):icon('pin'))+(s.farm?icon('car'):'')+(open?`<span class="mapTag">${esc(s.name)}${s.km!=null?' · '+fmt(s.km)+'km':''}<small>${caption}</small></span>`:'');
     if(open){
@@ -347,12 +349,13 @@ function browseCard(plan){
     <span class="stats">${s.km!=null?'<strong>'+fmt(s.km)+' <span>km</span></strong>'+risk(s):icon('pin')}</span></span>`;
 }
 function drawList(){
-  list.innerHTML=sorted.map((plan,i)=>`<div class="resultEntry"><button class="card" id="card${plan.id}" data-id="${plan.id}" aria-pressed="false">${browsing?browseCard(plan):zone?zoneCard(plan.stops[0],i):summary(plan,i)}</button>${browsing?regionButtons(plan.stops[0]):""}</div>`).join('');
+  list.innerHTML=sorted.map((plan,i)=>`<div class="resultEntry"><button class="card" id="card${plan.id}" data-id="${plan.id}" aria-pressed="false">${browsing?browseCard(plan):zone?zoneCard(plan.stops[0],i):summary(plan,i)}</button>${browsing?regionButtons(plan.stops[0]):plan.id==='dest'?'<div class="regionButtons"><button data-cleardest>목적지 지우기</button></div>':''}</div>`).join('');
   list.scrollTop=0;
   choose(chosen,true);
 }
 list.addEventListener('click',e=>{
   const action=e.target.closest('[data-act]');if(action)return handleRegion(action);
+  if(e.target.closest('[data-cleardest]'))return clearDestination();
   const card=e.target.closest('.card');
   if(!card)return;
   if(browsing)showRegion(card.dataset.id,true);else choose(card.dataset.id);
@@ -370,7 +373,7 @@ function refresh(id=null){
   $('chanceRow').hidden=browsing || !$('carFirst').checked || !['vikendi','deston'].includes(map);
   $('chanceRow').querySelector('span').textContent=map==='vikendi'?'70% 차량 허용 · 지도에 고정차 없음':'90% 차량도 허용 · 고정은 바이크만';
   if(browsing)sorted=regionList();
-  else if(zone)zoneResults(id);
+  else if(zone)zoneResults();
   else sorted=Planner.plans(nearby,team,split,order,null,id,vehiclePool(),carCount());
   $('shuffle').disabled=!sorted.length || !route;
   chosen=sorted.some(r=>r.id===id)?id:(sorted[0]?.id??null);
@@ -449,7 +452,7 @@ function cancel() {
   }else{
     const s=circleState();
     $('undo').disabled=!s.past.length;
-    $('reset').disabled=!(s.me||s.now||s.next||s.avoid.length);
+    $('reset').disabled=!(s.me||s.dest||s.now||s.next||s.avoid.length);
   }
 }
 function commit(line,isExample=false) {
@@ -682,6 +685,7 @@ function openForm(p){
   $('addTitle').textContent=zone?'자기장 자리 등록':'낙하 지역 등록';
   $('spotName').placeholder=zone?'예) 북쪽 바위 능선':'예) 포친키 남쪽 빨간집';
   $('capacity').closest('fieldset').hidden=zone;
+  showSize();scopeChange();
   $('addBox').showModal();$('spotName').focus();
   schedulePaint();
 }

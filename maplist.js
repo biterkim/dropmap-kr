@@ -8,7 +8,7 @@ function showRegion(id,focus=false){
   if(focus&&small())canvas.scrollIntoView({block:'center'});
 }
 // Radius in map units. Small towns use the extent of their own roofs.
-const regionRadius=s=>zone?7:s.roofs?Math.max(6,...s.roofs.map(([x,y])=>distance(s.point,{x,y})+3)):s.capacity>=3?20:10;
+const regionRadius=s=>s.radius?s.radius/8:zone?7:s.roofs?Math.max(6,...s.roofs.map(([x,y])=>distance(s.point,{x,y})+3)):s.capacity>=3?20:10;
 function tapRegion(p){
   let pick=null,score=Infinity;
   for(const row of sorted){
@@ -56,7 +56,7 @@ function drawDirectory(){
     panel.dataset.key=key;panel.dataset.region=s.id;
     panel.innerHTML='<div><strong>'+esc(s.name)+'</strong><button aria-label="지역 닫기" data-dismiss>×</button></div>'+
       '<small>'+(s.nickname?(s.local?'로컬':'공개')+' · '+esc(s.nickname):zone?'기본 자리':s.roofs?'건물군 '+s.roofs.length+'동':'기본 지역')+
-      (zone?'':' · '+s.capacity+'인 권장')+'</small><div>'+
+      (zone?'':' · '+s.capacity+'인 권장')+(s.radius?' · 반경 '+s.radius+'m':'')+'</small><div>'+
       '<button class="pinAction '+(excludedView?'restore':'')+'" data-act="toggle">'+(excludedView?'제외 해제':'추천 제외')+'</button>'+
       '<button data-closer>확대</button>'+
       (near.length>1?'<button title="붙어 있는 다른 지역 선택" data-cycle="'+near[(near.indexOf(s.id)+1)%near.length]+'">다음</button>':'')+'</div>';

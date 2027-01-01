@@ -45,6 +45,11 @@
 #advance{height:31px;padding:0 10px;border-radius:7px;background:#20323c;color:#9be8ff;font-size:.84rem;font-weight:680}
 #advance:disabled{opacity:.4;color:#9aa4b1}
 #advance:not(:disabled):hover{background:#2b4a59}
+[data-tool=dest]{--tool:#c9a2ff}
+.zoneTools button[data-tool=dest] i{background:var(--tool);width:10px;height:10px;border-radius:2px}
+.num.flag{background:#3b2c57;color:#dcc4ff}.num.flag i{width:15px;height:15px}
+.inZone .selected .num.flag{background:#c9a2ff;color:#20153a}
+.regionButtons [data-cleardest]{color:#dcc4ff;border-color:#6d5a92}
 .assignment.routeRows{gap:7px}
 .trip{display:flex;align-items:baseline;justify-content:space-between;gap:4px 10px;flex-wrap:wrap;font-size:.88rem;font-weight:640;padding-left:11px;border-left:3px solid #ffda4f}
 .trip.walk{border-left:3px dashed #58ffca}
@@ -71,3 +76,14 @@
  .phaseRow{gap:7px}.phaseRow select{font-size:.8rem;padding-inline:3px}.phaseRow label,#phaseSettings{font-size:.79rem}#phaseSettings{padding-inline:7px}
  #radii{gap:8px 10px}#radii input{width:70px}#radii label{font-size:.85rem;gap:4px}
 }
+#sizePreview{position:relative;height:150px;border:1px solid #3e4550;border-radius:8px;overflow:hidden;background-size:1200px;background-repeat:no-repeat;background-color:#0b1420;touch-action:none;cursor:ew-resize}
+#sizePreview i{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);border:2px solid #68f2b2;background:#68f2b233;border-radius:50%}
+#sizePreview:after{content:"";position:absolute;left:50%;top:50%;width:6px;height:6px;margin:-3px;border-radius:50%;background:#fff;box-shadow:0 0 0 1.5px #10151d}
+.sizeRow{display:flex;align-items:center;gap:12px;margin-top:9px}
+.sizeRow input[type=range]{flex:1;min-width:0;accent-color:#68f2b2}
+.sizeRow label{display:flex;align-items:center;gap:6px;font-size:.9rem;font-weight:650;color:#c8d0dc;white-space:nowrap}
+#spotMetres{width:70px;padding:7px;background:#101419;border:1px solid #3e4550;border-radius:7px;color:#fff;text-align:right;font-weight:700}
+#confirmPassField{margin-top:14px}
+#confirmError{margin-top:10px;color:#ffb199;font-size:.9rem;font-weight:620}
+#confirmPassField:not([hidden]){display:block;font-weight:660;font-size:.96rem}
+.confirmRow .primary{width:auto;margin:0;height:auto}

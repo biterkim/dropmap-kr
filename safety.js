@@ -63,12 +63,8 @@ const Safety=(()=>{
       const travel=way.slice(1).reduce((n,q,i)=>n+dist(q,way[i])*8,0);
       results.push({...s,center,near,travel,way,trips});
     }
-    if(order==='random'){
-      for(let i=results.length-1;i>0;i--){
-        const j=Math.floor(Math.random()*(i+1));
-        [results[i],results[j]]=[results[j],results[i]];
-      }
-    }else results.sort((a,b)=>order==='near'&&me?a.near-b.near:a.center-b.center);
+    // Without a position only the distance to the centre is known.
+    results.sort((a,b)=>order==='center'||!me?a.center-b.center:order==='far'?b.near-a.near:a.near-b.near);
     return results;
   }
   return {recommend,segmentDistance,clear,inCircle,routing};
