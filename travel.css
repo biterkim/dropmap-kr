@@ -100,6 +100,15 @@ aside.editing>:not(#editor){display:none!important}
  .stage:has(.adding){position:sticky;top:0;z-index:6;height:clamp(270px,44dvh,480px)}
  #editor{overflow:visible;width:100%}
 }
+/* Requests waiting for GitHub */
+#requests{padding:0 var(--pad) 4px;display:grid;gap:8px;flex:none}
+#requests>div{padding:11px 13px;background:#16261f;border:1px solid #35695070;border-radius:9px;font-size:.88rem}
+#requests>.failed{background:#2b1b18;border-color:#8a4b3c}
+#requests p{margin:4px 0 9px;color:#c8d0dc;word-break:keep-all}
+#requests .failed p{color:#ffb199}
+#requests>div>div{display:flex;gap:7px}
+#requests a,#requests button{padding:6px 11px;border-radius:6px;background:#242a33;border:1px solid #414957;color:#dfe6f0;font-size:.84rem;font-weight:650;text-decoration:none}
+#requests a{background:var(--gold);border-color:var(--gold);color:#141821}
 #confirmPassField{margin-top:14px}
 #confirmError{margin-top:10px;color:#ffb199;font-size:.9rem;font-weight:620}
 #confirmPassField:not([hidden]){display:block;font-weight:660;font-size:.96rem}

@@ -69,56 +69,8 @@ function updateDirectoryUI(){
 function openDirectory(filter='all',id=null){
   cancel();changeMode('pan');browsing=true;directoryPin=id;sizeView(true);
   $('regionFilter').value=filter;$('placeSearch').value='';
-  refresh(id);if(id&&current())reveal(current(),true);syncPlaces(map);
+  refresh(id);if(id&&current())reveal(current(),true);syncPlaces();
   if(small())canvas.scrollIntoView({block:'center'});
-}
-const generations=new Map();
-// The public server says what it can store. An older one would drop sizes and passwords without a word.
-let serverFeatures=[];
-const supports=name=>serverFeatures.includes(name);
-async function syncPlaces(key,requested=null){
-  const type=kind(),dir=directory(key,type);
-  if(location.protocol==='file:'){
-    $('syncNotice').hidden=false;$('syncNotice').textContent='로컬 저장만 가능합니다. 공개 지역은 웹사이트에서 확인하세요.';return;
-  }
-  const gen=(generations.get(dir)||0)+1;
-  generations.set(dir,gen);
-  try{
-    let after=0,more=true;
-    const rows=[];
-    while(more){
-      const response=await fetch(placesAPI+'?map='+key+'&kind='+type+'&after='+after,{cache:'no-store',signal:AbortSignal.timeout(12000)});
-      if(!response.ok)throw new Error();
-      const data=await response.json();
-      rows.push(...data.places);serverFeatures=data.features||[];
-      after=rows.at(-1)?.id||0;more=data.more;
-    }
-    if(generations.get(dir)!==gen)return;
-    const changed=JSON.stringify(community[dir]||[])!==JSON.stringify(rows);
-    community[dir]=rows;
-    if(dir!==directory())return;
-    $('syncNotice').hidden=true;
-    if(changed){
-      const active=new Set(rows.map(p=>'u'+p.id));
-      writeSetting('excluded-'+dir,excluded().filter(id=>!id.startsWith('u')||active.has(id)));
-      const y=list.scrollTop;refresh(requested||chosen);if(!requested)list.scrollTop=y;
-    }
-  }catch{
-    if(dir===directory()&&generations.get(dir)===gen){
-      $('syncNotice').textContent='공개 지역을 불러오지 못했습니다. 로컬 지역은 계속 사용할 수 있습니다.';
-      $('syncNotice').hidden=false;
-    }
-  }
-}
-async function sendPlace(values){
-  if(location.protocol==='file:')throw new Error('공개 기능은 웹사이트에서 사용할 수 있습니다.');
-  let res,data;
-  try{
-    res=await fetch(placesAPI,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(values),signal:AbortSignal.timeout(15000)});
-    data=await res.json();
-  }catch{throw new Error('서버에 연결하지 못했습니다. 지역 목록을 확인해 주세요.')}
-  if(!res.ok)throw new Error(data.error||'요청을 처리하지 못했습니다.');
-  return data;
 }
 // With `run` the dialog stays open until the action succeeds, so a wrong password can be corrected.
 function confirmRegion(title,copy,label,{password='',run=null}={}){
@@ -142,6 +94,8 @@ function confirmRegion(title,copy,label,{password='',run=null}={}){
     };
   });
 }
+const passwordHint='비밀번호 (등록한 GitHub 계정이면 비워도 됩니다)';
+const crowded=(dir,at,self)=>(community[dir]||[]).some(p=>p.id!==self&&distance(p,at)<5);
 let mutating=false;
 async function handleRegion(btn){
   if(mutating)return;
@@ -157,64 +111,44 @@ async function handleRegion(btn){
       if(directoryPin===id)directoryPin=null;
       setExclusion(dir,id,restore);notify(restore?'추천 제외를 해제했습니다.':'이 지역을 추천에서 제외했습니다.');
     }else if(action==='edit'&&s.nickname){
-      if(!s.local&&!supports('edit')){notify('공개 서버가 업데이트된 뒤에 수정할 수 있습니다.');return}
-      let password='';
-      if(!s.local&&!await confirmRegion('지역 수정','‘'+s.name+'’ 지역을 수정하려면 비밀번호를 입력하세요.'+(s.locked?'':' 비밀번호 없이 등록된 지역이라 운영자만 수정할 수 있습니다.'),'수정 시작',{
-        password:s.locked?'비밀번호':'운영자 비밀번호',
-        run:async text=>{
-          if(!text)throw new Error('비밀번호를 입력하세요.');
-          await sendPlace({...address,action:'check',password:text});password=text;
-        }
-      }))return;
-      openEditor(regionAt(s.point.x,s.point.y,regionRadius(s)*8),s,password);
+      openEditor(regionAt(s.point.x,s.point.y,regionRadius(s)*8),s);
       return;
     }else if(action==='delete'&&s.nickname){
-      const scope=s.local?'이 브라우저에서':'모든 사용자의 공개 목록에서';
-      const lock=!s.local&&supports('password');
-      const ok=await confirmRegion('등록 지역 삭제',s.name+' 지역을 '+scope+' 삭제합니다. 되돌릴 수 없습니다.'+(lock&&!s.locked?' 비밀번호 없이 등록된 지역이라 운영자만 삭제할 수 있습니다.':''),'삭제',{
-        password:lock?(s.locked?'비밀번호':'운영자 비밀번호'):'',
+      const ok=await confirmRegion('등록 지역 삭제',s.name+' 지역을 '+(s.local?'이 브라우저에서 삭제합니다. 되돌릴 수 없습니다.':'모든 사용자의 공개 목록에서 삭제합니다. 되돌릴 수 없습니다. '+githubNote),'삭제',{
+        password:s.local?'':passwordHint,
         run:async password=>{
           if(s.local)return writeSetting('local-'+dir,localRows(dir).filter(r=>r.id!==key),true);
-          if(lock&&!password)throw new Error('비밀번호를 입력하세요.');
-          await sendPlace(lock?{...address,action,password}:{...address,action});
-          community[dir]=(community[dir]||[]).filter(p=>p.id!==key);
+          await askGitHub({...address,action,password},s.name+' 삭제');
         }
       });
-      if(!ok)return;
+      if(!ok||!s.local)return;
       setExclusion(dir,id,true);notify('삭제했습니다.');
     }else if(action==='publish'&&s.local){
-      const lock=supports('password');let place;
-      const ok=await confirmRegion('전체 공개로 전환','‘'+s.name+'’ 위치와 등록자 닉네임 ‘'+s.nickname+'’이 공개되고 누구나 평가할 수 있습니다. '+(lock?lockNote:'공개 서버가 아직 업데이트되지 않아 누구나 삭제할 수 있습니다.'),'전체 공개',{
-        password:lock?'수정·삭제 비밀번호 (선택, 4~32자)':'',
+      await confirmRegion('전체 공개로 전환','‘'+s.name+'’ 위치와 등록자 닉네임 ‘'+s.nickname+'’이 공개되고 누구나 평가할 수 있습니다. '+lockNote+' '+githubNote,'전체 공개',{
+        password:'수정·삭제 비밀번호 (선택, 4~32자)',
         run:async text=>{
-          const password=checkPass(text),values={map:address.map,kind:address.kind,x:s.point.x,y:s.point.y,capacity:s.capacity,name:s.name,nickname:s.nickname};
+          const values={...address,action:'create',name:s.name,nickname:s.nickname,x:s.point.x,y:s.point.y,capacity:s.capacity,password:checkPass(text)};
+          delete values.id;
           if(s.radius)values.radius=s.radius;
-          if(password)values.password=password;
-          ({place}=await sendPlace(values));
+          if(crowded(dir,values))throw new Error('40m 안에 공개 지역이 이미 있습니다.');
+          await askGitHub(values,s.name+' 등록',{local:key});
         }
       });
-      if(!ok)return;
-      (community[dir]??=[]).push(place);
-      writeSetting('local-'+dir,localRows(dir).filter(r=>r.id!==key),true);
-      const hidden=readSetting('excluded-'+dir,[]).includes(id);
-      if(hidden){setExclusion(dir,id,true);setExclusion(dir,'u'+place.id,false)}
-      if(dir===directory())openDirectory(hidden?'excluded':'shared','u'+place.id);
-      notify('전체 공개로 전환했습니다.');return;
+      return;
     }else if(s.nickname&&['1','-1'].includes(action)){
       const votes=readSetting('my-votes',{}),vote=votes[id]===+action?0:+action;
       if(s.local){
         writeSetting('local-'+dir,localRows(dir).map(r=>r.id===key?{...r,up:Number(vote===1),down:Number(vote===-1)}:r),true);
       }else{
-        const voter=readSetting('voter',null)||crypto.randomUUID();
-        writeSetting('voter',voter,true);
-        const {rating}=await sendPlace({...address,action:'vote',voter,vote});
-        const row=community[dir]?.find(p=>p.id===key);if(row)Object.assign(row,rating);
+        await confirmRegion(vote?(vote===1?'추천':'비추천'):'평가 취소','‘'+s.name+'’ 지역의 평가를 보냅니다. GitHub 계정마다 한 표입니다. '+githubNote,'보내기',{
+          run:()=>askGitHub({...address,action:'vote',vote},s.name+(vote?(vote===1?' 추천':' 비추천'):' 평가 취소'))
+        });
+        return;
       }
       writeSetting('my-votes',{...votes,[id]:vote});
     }
     if(dir===directory()){
       refresh(chosen);list.scrollTop=top;
-      if(action!=='toggle'&&!s.local)syncPlaces(map);
     }
   }catch(err){notify(err.message)}
   finally{mutating=false;btn.disabled=false}
@@ -228,5 +162,5 @@ function setupRegions(){
     directoryPin=null;sizeView(true);refresh();
   };
   for(const id of ['browse','browseZone'])$(id).onclick=()=>openDirectory();
-  window.addEventListener('storage',e=>{if(e.key?.startsWith('dropmap:'))refresh(chosen)});
+  window.addEventListener('storage',e=>{if(e.key?.startsWith('dropmap:')){refresh(chosen);showRequests()}});
 }

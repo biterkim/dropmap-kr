@@ -41,7 +41,6 @@ function nearbyPlaces(){
   if(!route)return [];
   return filterPlaces(recommend(maps[map].places,route,$('sort').value,extraRows(),range));
 }
-const placesAPI='/api/places';
 const vehicleMode=()=>$('carFirst').checked?(['vikendi','deston'].includes(map)&&$('allowChance').checked?'chance':'fixed'):'';
 // Driving distance follows roads and bridges, so places cut off by water never match.
 const driveLimit=()=>carCount()===1?1200:3000;
@@ -499,7 +498,7 @@ function loadMap(key,shared=null) {
   if(terrain.complete && terrain.naturalWidth)terrain.onload();
   changeMode(zone?'pan':'draw');cancel();sizeView(zone||!example);refresh(zone?null:shared?shared.id:data.chosen);
   if(zone&&!circleState().now&&!circleState().next)zoneCommand('now');
-  syncPlaces(key,shared?.id);
+  syncPlaces(shared?.id||null);
 }
 
 const midpoint = (a,b)=>({x:(a.x+b.x)/2,y:(a.y+b.y)/2});
@@ -743,8 +742,8 @@ $('includeSpot').onclick=()=>{
   sizeView(true);refresh(match.id);choose(match.id);
 };
 $('focusPlan').onclick=()=>{focusStop=null;reveal(current(),true);if(small())canvas.scrollIntoView({block:'center'})};
-window.addEventListener('focus',()=>syncPlaces(map));
-setInterval(()=>{if(!document.hidden)syncPlaces(map)},30000);
+
+
 
 function landing(){
   const shared=decode(location.hash,maps);
@@ -752,7 +751,7 @@ function landing(){
   loadMap(shared?.map||'erangel',shared);
 }
 setupRegions();setupEditor();setupZones();setupPhases();setupMapList();
-landing();
+landing();setupRequests();
 window.addEventListener('hashchange',landing);
 new ResizeObserver(()=>{
   const w=canvas.clientWidth,h=canvas.clientHeight,min=Math.min(w,h);

@@ -1,0 +1,29 @@
+name: 공개 지역 요청
+on:
+  issues:
+    types: [opened, reopened]
+  push:
+    branches: [main]
+    paths: ['.github/**']
+  workflow_dispatch:
+permissions:
+  contents: write
+  issues: write
+# One run at a time writes places.json. Unrelated issues get their own group and do nothing.
+concurrency:
+  group: ${{ github.event_name == 'issues' && !startsWith(github.event.issue.title, '[DropMap]') && github.run_id || 'places' }}
+  queue: max
+jobs:
+  places:
+    if: github.event_name != 'issues' || startsWith(github.event.issue.title, '[DropMap]')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      DROPMAP_SECRET: ${{ secrets.DROPMAP_SECRET }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: 요청 처리
+        if: env.DROPMAP_SECRET != ''
+        run: node .github/places.mjs
+        env:
+          GITHUB_TOKEN: ${{ github.token }}

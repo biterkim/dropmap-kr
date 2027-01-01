@@ -10,7 +10,7 @@
   <link rel="preload" href="./assets/pretendard.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="./style.css?v=80470b7301">
   <link rel="stylesheet" href="./planners.css?v=836e0c3a56">
-  <link rel="stylesheet" href="./travel.css?v=c83fe0cbca">
+  <link rel="stylesheet" href="./travel.css?v=f8e47fb103">
   <script defer src="./grids.js?v=0ad4ac87c7"></script>
   <script defer src="./navigation.js?v=11c5556098"></script>
   <script defer src="./maplist.js?v=f2b8411411"></script>
@@ -20,10 +20,11 @@
   <script defer src="./planner.js?v=f02c7ab777"></script>
   <script defer src="./zones.js?v=a88755e5d5"></script>
   <script defer src="./safety.js?v=827479aa57"></script>
-  <script defer src="./regions.js?v=fbba9d496d"></script>
-  <script defer src="./editor.js?v=1d20500e9d"></script>
-  <script defer src="./circle.js?v=b4fcaa6cc2"></script>
-  <script defer src="./app.js?v=bfe43453e8"></script>
+  <script defer src="./regions.js?v=cdeba5e768"></script>
+  <script defer src="./github.js?v=69261772ad"></script>
+  <script defer src="./editor.js?v=032eedfcff"></script>
+  <script defer src="./circle.js?v=090ced7db6"></script>
+  <script defer src="./app.js?v=1014175a24"></script>
 </head>
 <body>
   <header>
@@ -150,6 +151,7 @@
           <i data-icon="down"></i>
         </label>
       </div>
+      <div id="requests" role="status" hidden></div>
       <p id="syncNotice" role="status" hidden></p>
       <div id="list"></div>
       <div class="tip"><i data-icon="mouse"></i><span id="tip"></span></div>
@@ -170,7 +172,7 @@
             <label><input type="radio" name="scope" value="local" checked>개인 로컬</label>
             <label><input type="radio" name="scope" value="public">전체 공개</label>
           </div></fieldset>
-          <label class="field" id="lockField" hidden>수정·삭제 비밀번호 (선택)<input id="spotPass" type="password" autocomplete="new-password" minlength="4" maxlength="32" placeholder="4~32자"></label>
+          <label class="field" id="lockField" hidden><span id="lockText"></span><input id="spotPass" type="password" autocomplete="off" minlength="4" maxlength="32" placeholder="4~32자"></label>
           <p id="consent" class="consent"></p>
           <p role="alert" id="formError" hidden></p>
           <div class="editorActions"><button type="button" id="resetDraft" hidden>원래대로</button><button id="submitPlace" type="submit" class="primary">등록</button></div>
@@ -205,7 +207,7 @@
       <p><strong>목적지</strong>를 누르고 지도에 찍으면 그곳까지의 경로가 목록 맨 위에 나옵니다. 다시 찍으면 옮겨지고, 깃발이나 목적지 지우기를 누르면 사라집니다.</p>
       <p>수축까지 남은 초를 입력하면 예상 소요 시간과 비교합니다. 보행과 주행은 지도 기반 추정이며 정차, 지형의 고저차, 건물 충돌, 실시간 원 이동은 반영하지 않습니다.</p>
       <p>에란겔·미라마·태이고는 원본의 흰색 한글 표기를 기본 자리로 사용합니다. 다른 맵에서는 직접 등록한 자리를 추천합니다.</p></section>
-    <section><h3><i data-icon="pin"></i>지역 관리</h3><p>지역 목록에서 지도에 표시된 군집을 눌러 추천 제외를 선택하세요. 제외 지역을 열면 제외한 지역이 모두 빨갛게 표시되고, 누르면 제외를 해제할 수 있습니다. 사용자 지역 전체 제외는 로컬과 공개 등록지를 함께 숨깁니다. 제외 설정은 이 브라우저에 저장됩니다.</p><p>개인 로컬은 이 브라우저에서만 보입니다. 전체 공개는 누구나 보고 평가할 수 있습니다. 공개할 때 비밀번호를 정하면 비밀번호를 아는 사람만 고치거나 지울 수 있습니다. 같은 평가를 다시 누르면 취소됩니다.</p></section>
+    <section><h3><i data-icon="pin"></i>지역 관리</h3><p>지역 목록에서 지도에 표시된 군집을 눌러 추천 제외를 선택하세요. 제외 지역을 열면 제외한 지역이 모두 빨갛게 표시되고, 누르면 제외를 해제할 수 있습니다. 사용자 지역 전체 제외는 로컬과 공개 등록지를 함께 숨깁니다. 제외 설정은 이 브라우저에 저장됩니다.</p><p>개인 로컬은 이 브라우저에서만 보입니다. 전체 공개는 누구나 볼 수 있습니다. 공개 지역을 등록, 수정, 삭제, 평가하려면 GitHub 계정이 필요합니다. 버튼을 누르면 열리는 GitHub 탭에서 초록색 Create 버튼을 누르면 1~2분 안에 반영됩니다. 수정하거나 삭제할 때는 등록할 때 정한 비밀번호를 쓰고, 등록한 GitHub 계정이면 비밀번호 없이도 됩니다. 같은 평가를 다시 누르면 취소됩니다.</p></section>
     <section><h3><i data-icon="pen"></i>비행 경로 그리기</h3>
       <p>맵을 선택한 뒤 비행기가 오는 쪽에서 나가는 쪽까지 드래그하세요. 시작점과 끝점을 차례로 눌러도 됩니다. 양 끝의 원을 끌어 경로를 수정할 수 있어요.</p></section>
     <section><h3><i data-icon="pin"></i>낙하 위치 확인하기</h3>
