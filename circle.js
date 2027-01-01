@@ -299,7 +299,7 @@ function setPlanner(next){
   $('syncNotice').hidden=true;
   sizeView(zone||!example);changeMode(zone?'pan':'draw');
   document.title=maps[map].name+' · DropMap | '+(zone?'자기장':'낙하')+' 플래너';
-  refresh(zone?null:activeHistory().chosen);syncPlaces();
+  refresh(zone?null:activeHistory().chosen);syncPlaces(map);
   if(zone&&!circleState().now&&!circleState().next)zoneCommand('now');
 }
 function setupZones(){

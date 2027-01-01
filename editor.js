@@ -69,17 +69,17 @@ function setForm({name,nickname,seats}){
   document.querySelector('input[name=seats][value="'+seats+'"]').checked=true;
 }
 // `row` is an existing region. Without it the panel registers a new one.
-function openEditor(region,row=null){
+function openEditor(region,row=null,password=''){
   viewBefore??={...view};
   cancel();
-  regionDraft={...region,row,first:{...region},mine:regionDraft?.mine||formValues()};
+  regionDraft={...region,row,password,first:{...region},mine:regionDraft?.mine||formValues()};
   if(row)setForm({name:row.name,nickname:row.nickname,seats:row.capacity});
   $('addTitle').textContent=row?'지역 수정':zone?'자기장 자리 등록':'낙하 지역 등록';
   $('spotName').placeholder=zone?'예) 북쪽 바위 능선':'예) 포친키 남쪽 빨간집';
   $('capacity').closest('fieldset').hidden=zone;
   $('scope').closest('fieldset').hidden=!!row;
   $('resetDraft').hidden=!row;
-  $('formError').hidden=true;$('spotPass').value='';
+  $('formError').hidden=true;
   scopeChange();
   document.querySelector('aside').classList.add('editing');$('editor').hidden=false;$('editor').scrollTop=0;
   changeMode('edit');fillRegion();frameRegion();
@@ -102,6 +102,7 @@ function beginRegistration(){
   cancel();changeMode('register');
   if(small())canvas.scrollIntoView({block:'center'});
 }
+const lockNote='수정하거나 삭제하려면 비밀번호가 필요합니다. 비워 두면 운영자만 할 수 있고, 잊은 비밀번호는 찾을 수 없습니다.';
 function checkPass(text){
   if(text&&(text.length<4||text.length>32))throw new Error('비밀번호는 4~32자로 입력하세요.');
   return text;
@@ -109,17 +110,16 @@ function checkPass(text){
 function scopeChange(){
   const row=regionDraft?.row;
   const personal=row?!!row.local:document.querySelector('input[name=scope]:checked').value==='local';
-  $('lockField').hidden=$('spotPass').disabled=personal;
-  $('lockText').textContent=row?passwordHint:'수정·삭제 비밀번호 (선택)';
-  $('consent').textContent=row?(personal?'이 브라우저에 저장된 지역입니다.':'모든 사용자의 지도에 반영됩니다. '+githubNote):
+  $('lockField').hidden=$('spotPass').disabled=!!row||personal;
+  $('consent').textContent=row?(personal?'이 브라우저에 저장된 지역입니다.':'저장하면 모든 사용자의 지도에 바로 반영됩니다.'):
     personal?'이 브라우저에만 저장됩니다. 지역 목록에서 나중에 전체 공개로 바꿀 수 있습니다.':
-    '지역과 닉네임이 모두에게 공개되고 누구나 평가할 수 있습니다. '+lockNote+' '+githubNote;
+    '지역과 닉네임이 모두에게 공개되고 누구나 평가할 수 있습니다. '+lockNote;
   $('submitPlace').textContent=row?'수정 저장':personal?'개인 로컬로 등록':'전체 공개로 등록';
 }
 async function saveRegion(e){
   e.preventDefault();
   if(saving||!regionDraft)return;
-  const {row,x,y,metres}=regionDraft,dir=directory(),form=formValues();
+  const {row,password:key,x,y,metres}=regionDraft,dir=directory(),form=formValues();
   const personal=row?!!row.local:document.querySelector('input[name=scope]:checked').value==='local';
   const values={x,y,map,kind:kind(),name:form.name.trim(),nickname:form.nickname.trim(),capacity:zone?1:Number(form.seats),radius:metres};
   const number=row&&Number(row.id.slice(1));
@@ -137,18 +137,21 @@ async function saveRegion(e){
         const fresh={...values,local:true,id:Date.now(),up:0,down:0};
         writeSetting('local-'+dir,[...rows,fresh],true);id='l'+fresh.id;
       }
+    }else if(row){
+      const {place}=await sendPlace({...values,action:'update',id:number,password:key});
+      community[dir]=(community[dir]||[]).map(p=>p.id===number?{...p,...place}:p);
     }else{
-      if(crowded(dir,values,number))throw new Error('40m 안에 공개 지역이 이미 있습니다.');
       const password=checkPass($('spotPass').value);
-      await askGitHub(row?{...values,action:'update',id:number,password}:{...values,action:'create',password},values.name+(row?' 수정':' 등록'));
+      const {place}=await sendPlace(password?{...values,password}:values);
+      (community[dir]??=[]).push(place);id='u'+place.id;
     }
+    // The person may have switched maps while the server was working.
     if(dir!==directory()||!regionDraft)return;
     if(!row){$('spotName').value=$('spotPass').value='';$('scope').querySelector('[value=local]').checked=true}
     closeEditor();
-    if(!personal)return;
-    if(row)refresh(id);else openDirectory('local',id);
+    if(row)refresh(id);else openDirectory(personal?'local':'shared',id);
     directoryPin=id;reveal(current(),true);
-    notify(row?'수정한 내용을 저장했습니다.':'이 브라우저에 저장했습니다.');
+    notify(row?'수정한 내용을 저장했습니다.':personal?'이 브라우저에 저장했습니다.':'지역을 전체 공개로 등록했습니다.');
   }catch(err){$('formError').textContent=err.message;$('formError').hidden=false;$('formError').scrollIntoView({block:'nearest'})}
   finally{saving=false;$('submitPlace').disabled=false}
 }
