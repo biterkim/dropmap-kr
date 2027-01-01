@@ -22,6 +22,9 @@ jobs:
       DROPMAP_SECRET: ${{ secrets.DROPMAP_SECRET }}
     steps:
       - uses: actions/checkout@v7
+      - name: 비밀 키 없음
+        if: env.DROPMAP_SECRET == ''
+        run: echo "::warning::저장소 설정에 DROPMAP_SECRET이 없어 요청을 처리하지 않았습니다."
       - name: 요청 처리
         if: env.DROPMAP_SECRET != ''
         run: node .github/places.mjs
