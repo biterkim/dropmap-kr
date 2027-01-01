@@ -1,0 +1,132 @@
+/* Planner and directory controls */
+#planners{display:flex;background:#090d12;border:1px solid #303844;border-radius:10px;flex:none;padding:4px;margin-right:16px;gap:2px}
+#planners button{color:#a8b1bf;font-size:.92rem;letter-spacing:-.025em;height:34px;padding:0 13px;border-radius:7px;gap:0;white-space:pre;font-weight:680}
+#planners [aria-pressed=true]{background:#3b311a;color:var(--gold)}
+#planners #zoneTab[aria-pressed=true]{background:#153949;color:#77e1ff}
+#planners :hover{color:white}
+#rangeSetting{display:flex;align-items:center;gap:5px;font-weight:600;font-size:.93rem}
+#rangeKm{width:58px;padding:4px 2px 4px 8px;color:var(--gold);background:#13181cf2;border:1px solid #887343;border-radius:6px;font:inherit;font-weight:750;text-align:center}
+#rangeKm:focus{outline:1px solid var(--gold)}
+#carCount{margin-right:auto;background:#252b35;color:var(--gold);padding:5px 5px;border-radius:6px;appearance:auto;min-width:55px;border:1px solid #4a515e}
+#exclusions,.regionButtons,.zoneLinks,#zoneReadout,#scope,.confirmRow{display:flex;align-items:center;gap:7px}
+#exclusions{justify-content:space-between;color:#b8c0ce;font-size:.86rem;padding:7px 0;border-bottom:1px solid var(--line)}
+#exclusions label,#scope label{display:flex;align-items:center;gap:7px;cursor:pointer}
+#exclusions input,#scope input{height:16px;width:16px;accent-color:var(--gold);margin:0;cursor:pointer}
+#exclusions button{padding:4px 8px;border-radius:6px;color:#ced5e1;background:#252b34;font-weight:660}
+#exclusions button:hover,#exclusions [aria-pressed=true],#exclusions label:has(:checked){color:var(--gold)}
+#placeSearch{width:100%;border-radius:8px;background:#0f1219;color:#fff;border:1px solid #414957;padding:9px 12px;margin:10px 0 0;font-size:.92rem}
+.resultEntry{min-width:0;width:100%}
+.filter label:has(select[hidden]){display:none}
+.inZone #canvas:not(.pan) #markers .teamPin{pointer-events:none}
+.resultEntry+.resultEntry{margin-top:8px}
+.resultEntry:has(.regionButtons){background:#1e2229;border-radius:11px}
+.resultEntry:has(.regionButtons) .card{border-bottom-left-radius:0;border-bottom-right-radius:0}
+.regionButtons{padding:7px 10px;justify-content:flex-end;gap:6px;border:1px solid #30343e;border-top:none;border-radius:0 0 11px 11px;flex-wrap:wrap}
+.regionButtons button,.confirmRow button{color:#c9d2df;font-size:.83rem;padding:6px 8px;font-weight:620;border:1px solid #414957;background:#242a33;border-radius:6px}
+.regionButtons button:hover{border-color:#adb6ca;color:white}
+.regionButtons button[data-act="1"][aria-pressed=true],.regionButtons button[data-act="publish"]{color:#83edbf;border-color:#407466}
+.regionButtons button[data-act="-1"][aria-pressed=true],.regionButtons button[data-act="delete"]{color:#ff9b9b}
+.regionButtons button[data-act="toggle"]{margin-left:auto}
+#scope label{flex:1;background:#262c35;border-radius:7px;padding:12px;justify-content:center;font-weight:670}
+#scope label:has(:checked){color:var(--gold);box-shadow:inset 0 0 0 1px #be9641}
+.confirmRow{justify-content:flex-end;margin-top:20px}
+.confirmRow button{padding:10px 18px;font-size:.94rem}
+.confirmRow .primary{color:#141821;background:var(--gold)}
+#confirmText{line-height:1.6;margin-top:14px}
+.inZone .banner{background-image:linear-gradient(100deg,#0e1927 10%,#102032c9),radial-gradient(circle at 78% 70%,#108fbe 0 22%,#c3efff 22.5% 23%,#1574b1 23.5% 32%,#50d1fa 32.5% 33%,#154369 34%)}
+.inZone .eyebrow,.inZone .filter b{color:#74dfff}
+.inZone .eyebrow i{background:#74dfff}
+.zoneTools{position:absolute;top:var(--margin);left:var(--margin);display:flex;align-items:center;padding:5px;gap:3px;z-index:3}
+.zoneTools button,.zoneLinks button{height:38px;font-size:.89rem;gap:6px;padding:0 11px;border-radius:6px;font-weight:670;color:#dde5f2}
+.zoneTools button[data-tool] i{display:block;width:12px;height:12px;border:2px solid var(--tool);border-radius:50%}
+.zoneTools button[data-tool=me] i,.zoneTools button[data-tool=avoid] i{background:var(--tool);width:10px;height:10px}
+[data-tool=now]{--tool:#80ceff}[data-tool=next]{--tool:white}[data-tool=me]{--tool:#63e4b3}[data-tool=avoid]{--tool:#ff7c82}
+.zoneTools button[aria-pressed=true],.zoneTools button:hover{background:#303d4c;color:var(--tool);box-shadow:inset 0 0 0 1px var(--tool)}
+#clearEnemies{color:#ff9a9e;padding:0 10px;border-left:1px solid #454d58}
+#clearEnemies i{height:16px;width:16px}
+.inZone .toolbar{top:calc(var(--margin) + 60px)}
+.inZone .toolbar .divider{margin:0}
+.inZone .stage:has(.adding) .zoneTools{display:none}
+#zoneReadout{gap:5px;padding:5px 0}
+#zoneReadout button{flex:1;padding:8px 1px;background:#20252d;flex-direction:column;font-size:.8rem;color:#bfc5d0;gap:3px;border-radius:7px}
+#zoneReadout button:hover{background:#292f3b}
+#zoneReadout b{color:var(--tool);font-size:.88rem}
+.zoneLinks{border-bottom:1px solid var(--line);gap:12px}
+.zoneLinks button{padding:0 3px;border-radius:0;color:#aeb6c1;border-bottom:2px solid transparent}
+.zoneLinks button[aria-pressed=true]{border-color:#75d6ff;color:white}
+.zoneLinks button:nth-child(2){color:#73daff}
+.zoneLinks button i{width:16px;height:16px}
+#browseZone{margin-left:auto}
+.zoneRoute{flex-direction:row;align-items:center;gap:7px;color:#87dcff;font-size:.91rem}
+.zoneRoute i{width:16px;height:16px}
+.inZone .card.selected{border-color:#60cbff;background:linear-gradient(120deg,#1d3545,#1c2835)}
+.inZone .stats small{color:var(--muted);font-size:.78rem}
+.inZone .selected .num{background:#74dfff}
+.inZone #markers{pointer-events:none}
+.inZone .filter label:has(#zoneSort) [data-icon=sort]{display:none}
+.inZone #zoneSort{padding-left:2px}
+@media(min-width:861px){
+ .brand{margin-right:18px}
+ nav{gap:0}nav button{padding-inline:clamp(9px,1.05vw,18px)}
+ nav:before{display:none}
+ .actions{gap:6px}
+ #list{min-height:90px}
+ aside{overflow-y:auto;scrollbar-width:thin}
+ .settings{flex:none}
+}
+@media(min-width:861px) and (max-width:1380px){
+ .actions #share span,.actions #help span{display:none}.actions #share{width:39px;padding:0}
+ #planners{margin-right:10px}#planners button{padding:0 10px}header{padding-inline:16px}
+}
+@media(min-width:861px) and (max-width:1150px){
+ #planners span{display:none}.brand{margin-right:10px}
+ nav button{padding-inline:9px;font-size:.9rem}
+ .zoneTools button{padding-inline:7px}
+}
+@media(min-width:861px) and (max-width:1000px){
+ .brand strong{display:none}.actions{gap:2px}.actions #register{padding-inline:9px}
+ #planners{margin-right:4px}header{padding-inline:10px}nav button{padding-inline:7px}
+ .zoneTools button{font-size:.84rem}
+}
+@media(max-height:780px) and (min-width:861px){
+ .banner{height:86px}.banner h1{font-size:1.33rem;margin:1px 0}
+ #rangeKm{padding-block:2px}#exclusions{padding-block:4px}
+ .tip{font-size:.81rem;padding-block:7px}
+ .settings{padding-top:6px}#routeOptions{margin-top:4px}
+ #modes button{height:35px}
+}
+@media(max-width:860px){
+ header{grid-template-columns:auto 1fr auto}
+ #planners{justify-self:start;margin-right:4px}
+ .actions{grid-column:3;grid-row:1}
+ nav{grid-column:1/-1;grid-row:2}
+ .resultEntry+.resultEntry{margin-top:0}
+ .zoneTools button{padding-inline:8px;height:34px}
+ .inZone .toolbar{top:calc(var(--margin) + 52px)}
+ #exclusions{padding-block:8px}
+}
+@media(max-width:710px){
+ #planners button span,.actions #help span{display:none}
+ #planners button{height:30px;padding-inline:10px}
+}
+@media(max-width:565px){
+ .brand strong{display:none}.brand{margin:0 8px 0 10px}.brand img{width:27px}
+ #planners{margin-right:2px;padding:3px}
+ #planners button{padding-inline:8px;font-size:.86rem}
+ .actions{margin-right:8px;gap:4px}.actions #share,.actions #help{width:28px;padding:0}
+ .actions #register{padding-inline:8px;font-size:.84rem;gap:3px}
+ .zoneTools{width:calc(100% - 2 * var(--margin));gap:1px;justify-content:space-between}
+ .zoneTools button{font-size:.81rem;padding-inline:5px;gap:4px}
+ .zoneTools button[data-tool] i{width:9px;height:9px}
+ .inZone .compass{top:72px}
+ .regionButtons button{font-size:.79rem;padding:6px 7px}
+ #clearEnemies{padding-inline:7px}
+}
+@media(max-width:370px){
+ .actions #register i,.zoneTools button[data-tool] i{display:none}
+ .brand img{width:22px}.brand{margin:0 4px}
+ .actions{margin-right:4px;gap:2px}
+ #carCount{min-width:44px;padding-inline:1px}
+ #shuffle{padding-inline:6px;gap:4px}
+ #planners button{padding-inline:6px}
+}

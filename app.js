@@ -32,11 +32,17 @@ const view = {w:0,h:0,side:0,ox:0,oy:0,min:0};
 let map, route, example, sorted=[], chosen=null, mode='draw', band=true;
 let pending=null, preview=null, gesture=null, pinch=null, keyCursor=null;
 let toastTimer,paintFrame,team=4,split='all',browsing=false,focusStop=null;
+let zone=false,range=MAX_KM;
+const carCount=()=>Math.min(team,Number($('carCount').value)||1);
 const community={};
+function nearbyPlaces(){
+  if(!route)return [];
+  return filterPlaces(recommend(maps[map].places,route,$('sort').value,extraRows(),range));
+}
 const placesAPI='/api/places';
 const vehicleMode=()=>$('carFirst').checked?(['vikendi','deston'].includes(map)&&$('allowChance').checked?'chance':'fixed'):'';
-const vehiclePool=()=>vehicleMode()?Planner.pickups(vehicleSpawns[map],route,vehicleMode()==='chance'):null;
-const markersFor=plan=>plan.vehicle?[plan.vehicle,...plan.stops]:plan.stops;
+const vehiclePool=()=>vehicleMode()?Planner.pickups(vehicleSpawns[map],route,vehicleMode()==='chance',range):null;
+const markersFor=plan=>plan.vehicles?[...plan.vehicles,...plan.stops]:plan.stops;
 const MAX_ZOOM=12;
 const colors=['#65deff','#ffcd4b','#ff8b9d','#7ce2a5'];
 const esc=s=>String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;');
@@ -84,6 +90,7 @@ function zoomTo(side,anchor={x:view.w/2,y:view.h/2},origin=anchor) {
 function reveal(plan,zoom=false) {
   if(!plan)return;
   const coords=markersFor(plan).map(p=>p.point);
+  if(zone&&!browsing)coords.push(...(plan.stops[0].way||[]));
   if(!zoom)for(const p of plan.landings||plan.stops)if(p.jump)coords.push(p.jump);
   const xs=coords.map(p=>p.x),ys=coords.map(p=>p.y);
   const x0=Math.min(...xs),x1=Math.max(...xs),y0=Math.min(...ys),y1=Math.max(...ys);
@@ -93,7 +100,7 @@ function reveal(plan,zoom=false) {
 }
 function routeView(line, active, draft) {
   const [a,b] = line.map(screen), len=distance(a,b), angle=Math.atan2(b.y-a.y,b.x-a.x)*180/Math.PI;
-  const radius=view.side*MAX_KM/KM;
+  const radius=view.side*range/KM;
   const flight=`M${a.x} ${a.y} L${b.x} ${b.y}`;
   const cap=(x,y)=>`<circle cx="${x}" cy="${y}" r="10" fill="#14161a" stroke="white" stroke-width="2.5"/><circle cx="${x}" cy="${y}" r="5.6" fill="var(--gold)"/>`;
   let out='';
@@ -116,7 +123,7 @@ function routeView(line, active, draft) {
   }
   out+=cap(a.x,a.y)+(len>3?cap(b.x,b.y):'');
   if(active && !draft)for(const stop of active.landings||active.stops){
-    if(!stop.jump || stop.km>MAX_KM+1e-10)continue;
+    if(!stop.jump || stop.km>range+1e-10)continue;
     const j=screen(stop.jump),p=screen(stop.point);
     const color=colors[stop.members[0]-1]||'var(--blue)';
     const d=`M${j.x} ${j.y} L${p.x} ${p.y}`;
@@ -124,8 +131,8 @@ function routeView(line, active, draft) {
       <path d="${d}" stroke="${color}" stroke-width="3" stroke-dasharray="6 5" stroke-linecap="round"/>
       <circle cx="${j.x}" cy="${j.y}" r="5" fill="#101820" stroke="${color}" stroke-width="2.5"/>`;
   }
-  if(active?.vehicle&&!draft){
-    const car=active.vehicle,a=screen(car.point),b=screen(car.farm.point);
+  if(active?.vehicles&&!draft)for(const car of active.vehicles){
+    const a=screen(car.point),b=screen(car.farm.point);
     const d=`M${a.x} ${a.y} L${b.x} ${b.y}`,color=colors[car.member-1];
     const angle=Math.atan2(b.y-a.y,b.x-a.x)*180/Math.PI;
     out+=`<path d="${d}" stroke="#101620" stroke-width="7"/><path d="${d}" stroke="${color}" stroke-width="3.5"/>
@@ -145,7 +152,7 @@ function paint() {
   const line=preview || (pending?[pending,pending]:route);
   const draft=!!(pending||preview);
   const active=mode==='register'?null:current();
-  $('overlay').innerHTML=line?routeView(line,active,draft):'';
+  $('overlay').innerHTML=zone?zoneOverlay(active):line?routeView(line,active,draft):'';
   if(keyCursor) {
     const p=screen(keyCursor);
     Object.assign($('cursor').style,{left:p.x+'px',top:p.y+'px'});
@@ -208,7 +215,9 @@ function paint() {
         const plan=current(),stop=plan && markersFor(plan).find(p=>p.id===marker.dataset.id);
         if(!stop)return;
         focusStop=focusStop===stop.id?null:stop.id;
-        if(stop.farm){
+        if(zone){
+          if(focusStop)reveal(plan,true);else sizeView(true);
+        }else if(stop.farm){
           reveal(focusStop?{stops:[stop,stop.farm]}:plan,true);
         }else if(stop.roofs){
           if(!focusStop && !plan.vehicle && plan.stops.length===1)sizeView(true);
@@ -221,10 +230,10 @@ function paint() {
     marker.classList.toggle('carPin',!!s.farm);
     marker.setAttribute('aria-label',s.farm?s.member+'번 '+s.name+' 먼저 확보 후 '+s.farm.name+' 이동':s.members.length?s.members.join(', ')+'번 '+s.name:s.name);
     marker.setAttribute('aria-pressed',focusStop===s.id);
-    marker.title=s.farm?'차량과 파밍지 확대':!s.roofs?s.name:focusStop!==s.id?'건물군 확대':stops.length>1?'팀 위치 보기':'지도 전체 보기';
+    marker.title=zone?(focusStop?'지도 전체 보기':'추천 경로 확대'):s.farm?'차량과 파밍지 확대':!s.roofs?s.name:focusStop!==s.id?'건물군 확대':stops.length>1?'팀 위치 보기':'지도 전체 보기';
     marker.style.setProperty('--clr',clr);
     marker.style.left=slot.x+'px';marker.style.top=slot.y+'px';
-    const caption=s.farm?`차량 확보 → ${esc(s.farm.name)} · ${Math.round(s.drive*1000)}m`:
+    const caption=zone?(s.nickname?esc(s.nickname):'기본 자리'):s.farm?`차량 확보 → ${esc(s.farm.name)} · ${Math.round(s.drive*1000)}m`:
       `${s.roofs?'소도시 · ':''}${s.capacity}인 권장${s.nickname?' · '+esc(s.nickname):''}`;
     marker.innerHTML=(s.members.length?badges(s.members):icon('pin'))+(s.farm?icon('car'):'')+(open?`<span class="mapTag">${esc(s.name)}${s.km!=null?' · '+fmt(s.km)+'km':''}<small>${caption}</small></span>`:'');
     if(open){
@@ -247,22 +256,22 @@ function badges(numbers){
 }
 function risk(s){
   if(s.km==null && s.min==null)return '';
-  if(s.km>2)return '<span class="out">범위 밖</span>';
+  if(s.km>range)return '<span class="out">범위 밖</span>';
   return `<span class="risk level-${s.risk}">${icon(['','shield','bars','fire'][s.risk])}위험 ${['','낮음','보통','높음'][s.risk]}</span>`;
 }
 function jump(s){
   const dir=['북','북동','동','남동','남','남서','서','북서'][Math.round(s.heading/45)%8];
-  return Math.round(s.t*100)+'%에서 낙하 · '+(s.km<.005?'바로 아래':dir+' '+s.heading+'°');
+  return Math.round(s.t*100)+'% 낙하 · '+(s.flightKm<.005?'바로 아래':Math.round(s.flightKm*1000)+'m · '+dir+' '+s.heading+'°');
 }
 const carName=v=>v.name+(v.chance<100?' '+v.chance+'%':'');
 function summary(plan){
-  const {stops,vehicle:v}=plan;
+  const {stops,vehicle:v,vehicles}=plan;
   const by=stops.find(p=>p.nickname)?.nickname;
   const separated=stops.length>1;
   const modeLine=separated?'짤파밍 · '+stops.map(p=>p.members.length).join('+')+'인 · 최대 '+Math.round(plan.spread*1000)+'m':
     (team===1?(stops[0].roofs?'소도시 · ':''):'한곳 파밍 · ')+stops[0].capacity+'인 권장';
   return `<span class="row"><span class="place"><b>${esc(plan.name)}</b><small>${modeLine}${by?' · '+esc(by):''}</small>
-    ${v?`<span class="driverLine">${icon('car')}${v.member}번 ${carName(v)} 확보 → ${Math.round(v.drive*1000)}m 이동</span>`:''}</span>
+    ${v?`<span class="driverLine">${icon('car')}${vehicles.length>1?vehicles.length+'대 확보 · 각자 차량에 낙하':v.member+'번 '+carName(v)+' 확보 → '+Math.round(v.drive*1000)+'m 이동'}</span>`:''}</span>
     <span class="stats"><strong>${plan.max-plan.min>=.005?fmt(plan.min)+'–':''}${fmt(plan.max)} <span>km</span></strong>${risk(plan)}</span></span>`;
 }
 function assignment(plan){
@@ -270,7 +279,7 @@ function assignment(plan){
   return '<span class="assignment">'+(plan.landings||plan.stops).map(s=>{
     const farm=s.farm||s;
     const name=esc(plan.same?farm.name.slice(farm.group.length+1):farm.name);
-    const title=s.farm?`<b class="drive">${carName(s)} 착륙 → ${name}</b>`:
+    const title=s.farm?`<b class="drive">${carName(s)} → ${name} · ${Math.round(s.drive*1000)}m</b>`:
       `<b>${name} <em>${s.capacity}인 권장</em></b>`;
     return `<span class="memberRow"><span class="members">${badges(s.members)}</span>
       <span class="memberPlace">${title}<small>${jump(s)}</small>${farm.nickname?'<small>등록 · '+esc(farm.nickname)+'</small>':''}</span>
@@ -289,7 +298,7 @@ function choose(id,fromMap=false,focus=false){
   const card=$('card'+id);
   if(card){
     card.classList.add('selected');card.setAttribute('aria-pressed','true');
-    if(!browsing)card.insertAdjacentHTML('beforeend',assignment(plan));
+    if(!browsing)card.insertAdjacentHTML('beforeend',(zone?zoneAssignment(plan.stops[0]):assignment(plan)));
     if(!small()){
       const top=card.getBoundingClientRect().top-list.getBoundingClientRect().top;
       if(top<0 || top+card.offsetHeight>list.clientHeight)list.scrollTop+=top-4;
@@ -301,55 +310,64 @@ function choose(id,fromMap=false,focus=false){
   }
   schedulePaint();
 }
+const gridOf=p=>String.fromCharCode(65+Math.min(7,Math.floor(p.x/125)))+' · '+String.fromCharCode(73+Math.min(7,Math.floor(p.y/125)));
 function browseCard(plan){
   const s=plan.stops[0];
+  if(zone)return `<span class="row"><span class="place"><b>${esc(s.name)}</b><small>${s.nickname?(s.local?'로컬':'전체 공개')+' · '+esc(s.nickname):'기본 자리'} · ${gridOf(s.point)}</small></span><span class="stats">${icon('pin')}</span></span>`;
   const crop=s.roofs?`<span class="roofPreview" aria-hidden="true" style="background-image:url(./assets/${map}.webp);background-position:calc(50% + ${(500-s.point.x)*1.7}px) calc(50% + ${(500-s.point.y)*1.7}px)"></span>`:'';
   return `<span class="row">${crop}<span class="place"><b>${esc(s.name)}</b>
-    <small>${s.capacity}인 권장 · ${s.nickname?'등록 '+esc(s.nickname):s.roofs?'소도시':'기본 지역'}</small></span>
+    <small>${s.capacity}인 권장 · ${s.nickname?(s.local?'로컬 · ':'공개 · ')+esc(s.nickname):s.roofs?'소도시':'기본 지역'}</small></span>
     <span class="stats">${s.km!=null?'<strong>'+fmt(s.km)+' <span>km</span></strong>'+risk(s):icon('pin')}</span></span>`;
 }
 function drawList(){
-  list.innerHTML=sorted.map((plan,i)=>`<button class="card" id="card${plan.id}" data-id="${plan.id}" aria-pressed="false">${browsing?browseCard(plan):summary(plan,i)}</button>`).join('');
+  list.innerHTML=sorted.map((plan,i)=>`<div class="resultEntry"><button class="card" id="card${plan.id}" data-id="${plan.id}" aria-pressed="false">${browsing?browseCard(plan):zone?zoneCard(plan.stops[0],i):summary(plan,i)}</button>${browsing?regionButtons(plan.stops[0]):""}</div>`).join('');
   list.scrollTop=0;
   choose(chosen,true);
 }
 list.addEventListener('click',e=>{
+  const action=e.target.closest('[data-act]');if(action)return handleRegion(action);
   const card=e.target.closest('.card');
   if(card)choose(card.dataset.id,false,browsing);
 });
 function refresh(id=null){
-  const extra=community[map]||[];
+  updateDirectoryUI();
+  const extra=extraRows();
+  $('bandLabel').textContent=range+'km 범위';
+  $('carCount').hidden=!$('carFirst').checked;
+  $('carCount').value=String(carCount());
+  for(const opt of $('carCount').options){opt.hidden=opt.disabled=+opt.value>team}
   const order=$('sort').value;
-  const nearby=recommend(maps[map].places,route,order,extra);
+  const nearby=zone||browsing?[]:nearbyPlaces();
   $('routeOptions').hidden=browsing;
   $('chanceRow').hidden=browsing || !$('carFirst').checked || !['vikendi','deston'].includes(map);
   $('chanceRow').querySelector('span').textContent=map==='vikendi'?'70% 차량 허용 · 지도에 고정차 없음':'90% 차량도 허용 · 고정은 바이크만';
-  if(browsing) {
-    const filter=$('regionFilter').value;
-    sorted=Planner.catalog(maps[map].places,extra,route)
-      .filter(s=>filter==='all' || (filter==='shared'?s.nickname:filter==='compound'?s.roofs:s.capacity===+filter))
-      .sort((a,b)=>Number(!!b.nickname)-Number(!!a.nickname) || (a.nickname?Number(b.id.slice(1))-Number(a.id.slice(1)):a.km-b.km))
-      .map(s=>({id:s.id,stops:[{...s,members:[]}]}));
-  } else {
-    sorted=Planner.plans(nearby,team,split,order,null,id,vehiclePool());
-  }
+  if(browsing)sorted=regionList();
+  else if(zone)zoneResults(id);
+  else sorted=Planner.plans(nearby,team,split,order,null,id,vehiclePool(),carCount());
   $('shuffle').disabled=!sorted.length || !route;
   chosen=sorted.some(r=>r.id===id)?id:(sorted[0]?.id??null);
   focusStop=null;
   $('total').textContent=sorted.length;
   $('unit').textContent=browsing?'개 지역':'개 경로';
   $('sharedCount').textContent=extra.length?extra.length:'';
-  $('sort').hidden=browsing;
+  $('sort').hidden=browsing||zone;
+  $('zoneSort').hidden=browsing||!zone;
   $('regionFilter').hidden=!browsing;
-  $('includeSpot').hidden=!browsing||!route||!sorted.length;
+  $('includeSpot').hidden=zone||!browsing||!route||!sorted.length||$('regionFilter').value==='excluded'||!!(skipCustom()&&current()?.stops[0].nickname);
   $('focusPlan').hidden=browsing||!sorted.length;
   $('split').disabled=team===1;
   for(const el of $('squad').children)el.setAttribute('aria-pressed',+el.dataset.size===team);
   for(const key of ['browse','allModes','split','together'])$(key).setAttribute('aria-pressed',key===(browsing?'browse':split==='all'?'allModes':split && team>1?'split':'together'));
-  document.querySelector('h1').textContent=browsing?'지역 목록':'추천 낙하지';
-  document.querySelector('.banner p').innerHTML=browsing?'등록한 지역은 <strong>모두에게 공개</strong>됩니다.':'비행 경로에서 <strong>2km</strong> 이내';
+  document.querySelector('h1').textContent=browsing?'지역 목록':zone?'자기장 플래너':'추천 낙하지';
+  if(zone){
+    zoneInterface();
+    if(!browsing){
+      if(sorted.length)drawList();
+      schedulePaint();return;
+    }
+  }
   if(browsing){
-    $('tip').innerHTML=$('regionFilter').value==='compound'
+    $('tip').innerHTML=zone?'지도에 찍은 적 위치는 임시로 적용됩니다. <strong>추천 제외</strong>는 이 브라우저에 저장됩니다.':$('regionFilter').value==='compound'
       ?'<strong>소도시</strong>는 건물이 3동 이상 모여 있는 곳입니다. 지역을 누르면 건물 위치가 원으로 표시됩니다.'
       :'지역을 누르면 위치가 확대됩니다. <strong>소도시</strong>를 선택하면 작은 건물군만 볼 수 있어요.';
   }else if(vehicleMode()){
@@ -361,15 +379,15 @@ function refresh(id=null){
   }else{
     $('tip').innerHTML='교전 위험은 비행선에서 <strong>600m 이내 높음</strong>, 1.2km 이내 보통, 그보다 멀면 낮음으로 예상합니다.';
   }
-  $('undo').disabled=!activeHistory().past.length && !pending;
-  $('reset').disabled=!route && !pending;
+  if(!zone)$('undo').disabled=!activeHistory().past.length && !pending;
+  if(!zone)$('reset').disabled=!route && !pending;
   $('share').disabled=!route || browsing;
   $('sort').disabled=!route || !sorted.length;
   if(!sorted.length) {
     const noCar=!browsing && route && vehicleMode();
-    const title=browsing?'등록된 지역이 없어요':!route?'비행 경로를 그려주세요':noCar?'차량을 먼저 확보할 경로가 없어요':'조건에 맞는 경로가 없어요';
-    const copy=browsing?'첫 번째 지역을 등록하거나 다른 분류를 골라보세요.':!route?'시작점과 끝점을 누르거나 원하는 방향으로 드래그하세요.':
-      noCar?(map==='vikendi'&&vehicleMode()==='fixed'?'비켄디 지도에는 70% 차량만 표시되어 있습니다. 위에서 확률 차량을 허용할 수 있어요.':'차량과 파밍지가 모두 비행 경로에서 2km 이내여야 합니다. 비행 경로나 차량 조건을 바꿔보세요.'):
+    const title=browsing?'조건에 맞는 지역이 없어요':!route?'비행 경로를 그려주세요':noCar?'차량을 먼저 확보할 경로가 없어요':'조건에 맞는 경로가 없어요';
+    const copy=browsing?'다른 분류를 선택하거나 검색어를 바꿔 보세요.':!route?'시작점과 끝점을 누르거나 원하는 방향으로 드래그하세요.':
+      noCar?(map==='vikendi'&&vehicleMode()==='fixed'?'비켄디 지도에는 70% 차량만 표시되어 있습니다. 위에서 확률 차량을 허용할 수 있어요.':carCount()+'대와 파밍지가 모두 '+range+'km 이내여야 합니다. 차량 수나 반경을 바꿔보세요.'):
       '비행 경로나 파밍 방식을 변경해 보세요.';
     const action=browsing?'지역 등록':noCar?'차량 없이 추천':route&&split!=='all'?'전체 보기':'예시 경로 보기';
     list.innerHTML=`<div class="empty">${icon('pin')}<h3>${title}</h3><p>${copy}</p><button class="show-example">${action}</button></div>`;
@@ -388,14 +406,21 @@ function changeMode(next) {
   canvas.classList.toggle('adding',mode==='register');
   schedulePaint();
   canvas.classList.toggle('pan',mode==='pan');
+  if(zone)for(const el of $('zoneTools').querySelectorAll('[data-tool]'))el.setAttribute('aria-pressed',mode==='draw'&&el.dataset.tool===zoneTool);
   for(const id of ['draw','pan']) $(id).setAttribute('aria-pressed',id===mode);
 }
 function cancel() {
   gesture=null;pending=null;preview=null;pinch=null;keyCursor=null;
   canvas.classList.remove('panning');
   hint();schedulePaint();
-  $('undo').disabled=!activeHistory().past.length;
-  $('reset').disabled=!route;
+  if(!zone){
+    $('undo').disabled=!activeHistory().past.length;
+    $('reset').disabled=!route;
+  }else{
+    const s=circleState();
+    $('undo').disabled=!s.past.length;
+    $('reset').disabled=!(s.me||s.now||s.next||s.avoid.length);
+  }
 }
 function commit(line,isExample=false) {
   const data=activeHistory();
@@ -406,6 +431,7 @@ function commit(line,isExample=false) {
   if(line)reveal(current());
 }
 function undo() {
+  if(zone)return undoZone();
   if(pending||preview){cancel();return}
   const last=activeHistory().past.pop();
   if(!last)return;
@@ -413,18 +439,21 @@ function undo() {
   cancel();refresh(last.chosen);
 }
 function loadMap(key,shared=null) {
-  if(map)Object.assign(activeHistory(),{route,example,chosen});
+  if(map&&!zone)Object.assign(activeHistory(),{route,example,chosen});
   map=key;
   const data=historyByMap[key]??={route:EXAMPLE,example:true,past:[],chosen:null};
   route=shared?shared.route:data.route;
   example=shared?false:data.example;
   browsing=false;
-  if(shared){$('sort').value=shared.order;team=shared.team;split=shared.split;
+  if(shared){
+    range=shared.range||MAX_KM;$('rangeKm').value=range;
+    $('carCount').value=shared.count||1;
+    $('sort').value=shared.order;team=shared.team;split=shared.split;
     $('carFirst').checked=!!shared.vehicle;$('allowChance').checked=shared.vehicle==='chance';
   }else $('allowChance').checked=false;
-  $('syncNotice').hidden=true;$('regionFilter').value='all';
+  $('syncNotice').hidden=true;$('regionFilter').value='all';$('placeSearch').value='';
   $('mapTitle').textContent=map.toUpperCase();
-  document.title=maps[map].name+' · DropMap | 배틀그라운드 낙하 플래너';
+  document.title=maps[map].name+' · DropMap | '+(zone?'자기장':'낙하')+' 플래너';
   for(const el of $('tabs').children)el.setAttribute('aria-pressed',el.dataset.map===map);
   $('markers').replaceChildren();
   $('ground').classList.add('loading');
@@ -434,7 +463,8 @@ function loadMap(key,shared=null) {
   terrain.onerror=()=>{hint('지도를 불러오지 못했습니다. 다시 시도해 주세요.')};
   terrain.src='./assets/'+map+'.webp';
   if(terrain.complete && terrain.naturalWidth)terrain.onload();
-  changeMode('draw');cancel();sizeView(!example);refresh(shared?shared.id:data.chosen);
+  changeMode(zone?'pan':'draw');cancel();sizeView(zone||!example);refresh(zone?null:shared?shared.id:data.chosen);
+  if(zone&&!circleState().now&&!circleState().next)zoneCommand('now');
   syncPlaces(key,shared?.id);
 }
 
@@ -463,7 +493,7 @@ canvas.addEventListener('pointerdown',e=>{
     pinch={dist:Math.max(1,distance(a,b)),pt:midpoint(a,b)};
     return;
   }
-  const endpoint=!pending && route ? route.findIndex(point=>distance(screen(point),p)<(e.pointerType==='touch'?25:16)):-1;
+  const endpoint=!zone && !pending && route ? route.findIndex(point=>distance(screen(point),p)<(e.pointerType==='touch'?25:16)):-1;
   const action=(mode==='pan'||e.button!==0||e.shiftKey)?'pan':mode==='register'?'place':endpoint!==-1?'adjust':'draw';
   gesture={id:e.pointerId, p, action,endpoint,ox:view.ox,oy:view.oy,moved:false};
   if(action==='pan')canvas.classList.add('panning');
@@ -503,6 +533,7 @@ function release(e,aborted) {
   if(aborted){cancel();return}
   if(g.action==='pan')return;
   if(g.action==='place'){if(!g.moved && inside(p))openForm(world(p));return}
+  if(zone){zoneGesture(pending||world(g.p),pending||g.moved?world(p):null);return}
   if(g.action==='adjust'){
     preview=null;
     const next=route.map((pt,i)=>i===g.endpoint?world(p):pt);
@@ -531,7 +562,7 @@ for(const [key,m] of Object.entries(maps)){
 $('draw').onclick=()=>{cancel();changeMode('draw');sizeView(true);hint('지도를 드래그하거나 두 지점을 클릭하세요')};
 $('pan').onclick=()=>{cancel();changeMode('pan')};
 $('undo').onclick=undo;
-$('reset').onclick=()=>{commit(null);sizeView(true)};
+$('reset').onclick=()=>{if(zone)return clearZone(false);commit(null);sizeView(true)};
 $('plus').onclick=()=>zoomTo(view.side*1.25);
 $('minus').onclick=()=>zoomTo(view.side/1.25);
 $('fit').onclick=()=>sizeView(true);
@@ -540,7 +571,10 @@ $('sort').onchange=()=>{refresh();reveal(current())};
 $('help').onclick=()=>$('guide').showModal();
 $('share').onclick=()=>{
   const u=new URL(location.href);
-  u.hash=encode(map,route,$('sort').value,chosen,team,split,vehicleMode());
+  $('shareText').textContent=current()?.stops.some(s=>s.local)?
+    '개인 로컬 위치는 링크에 포함되지 않습니다. 같은 맵과 비행 경로, 설정으로 다시 추천합니다.':
+    '맵과 비행 경로, 설정을 공유합니다. 선택한 지역이 삭제됐거나 상대가 제외했다면 다른 경로를 추천합니다.';
+  u.hash=encode(map,route,$('sort').value,chosen,team,split,vehicleMode(),carCount(),range);
   $('address').value=u.href;
   $('shareBox').showModal();
 };
@@ -562,12 +596,12 @@ document.querySelectorAll('dialog').forEach(dialog=>dialog.onclick=e=>{
 });
 document.addEventListener('keydown',e=>{
   if(document.querySelector('dialog[open]') || e.target.closest('select,input'))return;
-  if(e.key==='Escape'){cancel();changeMode('draw');return}
+  if(e.key==='Escape'){cancel();changeMode(zone?'pan':'draw');return}
   if(e.ctrlKey||e.metaKey){
     if(e.code==='KeyZ'){e.preventDefault();undo()}
     return;
   }
-  if(e.code==='KeyD')$('draw').click();
+  if(e.code==='KeyD'){if(zone)zoneCommand('now');else $('draw').click()}
   if(e.code==='KeyM')$('pan').click();
   if(e.key==='+'||e.key==='=')$('plus').click();
   if(e.key==='-')$('minus').click();
@@ -586,47 +620,10 @@ document.addEventListener('keydown',e=>{
   }
   if(e.key==='Enter' && keyCursor){
     e.preventDefault();
-    if(mode==='register')openForm(keyCursor);else if(pending)finish(pending,keyCursor);else start(keyCursor);
+    if(mode==='register')openForm(keyCursor);else if(zone)zoneGesture(pending||keyCursor,pending?keyCursor:null);else if(pending)finish(pending,keyCursor);else start(keyCursor);
   }
 });
-const syncing=new Set();
-const afterId={};
-async function syncPlaces(key,requested=null){
-  if(syncing.has(key))return;
-  if(location.protocol==='file:'){
-    $('syncNotice').hidden=false;$('syncNotice').textContent='오프라인 모드입니다. 등록과 공유는 웹사이트에서 이용하세요.';return;
-  }
-  syncing.add(key);
-  try {
-    let more=true, changed=false;
-    while(more){
-      const response=await fetch(placesAPI+'?map='+key+'&after='+(afterId[key]||0),{cache:'no-store',signal:AbortSignal.timeout(12000)});
-      if(!response.ok)throw new Error();
-      const data=await response.json();
-      const existing=community[key]??=[];
-      for(const row of data.places){
-        if(!existing.some(p=>p.id===row.id)){existing.push(row);changed=true}
-        afterId[key]=Math.max(afterId[key]||0,row.id);
-      }
-      more=data.more;
-    }
-    if(map===key){
-      $('syncNotice').hidden=true;
-      if(changed){
-        const y=list.scrollTop;
-        refresh(requested || chosen);
-        if(!requested)list.scrollTop=y;
-      }
-    }
-  }catch{
-    if(map===key){
-      $('syncNotice').textContent='공유 지역을 불러오지 못했습니다. 잠시 후 자동으로 다시 시도합니다.';
-      $('syncNotice').hidden=false;
-    }
-  }finally{syncing.delete(key)}
-}
 function beginRegistration(){
-  if(location.protocol==='file:'){notify('웹사이트에서 지역을 등록해 주세요.');return}
   cancel();changeMode('register');
   if(small())canvas.scrollIntoView({block:'center'});
 }
@@ -636,45 +633,21 @@ function openForm(p){
   const cell=String.fromCharCode(65+Math.min(7,Math.floor(p.x/125)))+' · '+String.fromCharCode(73+Math.min(7,Math.floor(p.y/125)));
   $('mapPosition').textContent=maps[map].name+'   /   '+cell+' 구역';
   $('formError').hidden=true;
+  $('addTitle').textContent=zone?'자기장 자리 등록':'낙하 지역 등록';
+  $('spotName').placeholder=zone?'예) 북쪽 바위 능선':'예) 포친키 남쪽 빨간집';
+  $('capacity').closest('fieldset').hidden=zone;
   $('addBox').showModal();$('spotName').focus();
   schedulePaint();
 }
 $('register').onclick=beginRegistration;
-$('stopAdding').onclick=()=>{cancel();changeMode('draw')};
+$('stopAdding').onclick=()=>{cancel();changeMode(zone?'pan':'draw')};
 $('pickAgain').onclick=()=>{again=true;$('addBox').close()};
 $('addBox').addEventListener('close',()=>{
   picked=null;
   if(again){again=false;beginRegistration()}
-  else changeMode('draw');
+  else changeMode(zone?'pan':'draw');
   schedulePaint();
 });
-$('spotForm').onsubmit=async e=>{
-  e.preventDefault();
-  if(saving||!picked)return;
-  const key=map;
-  const values={...picked,map:key,name:$('spotName').value.trim(),nickname:$('nickname').value.trim(),capacity:Number(new FormData(e.target).get('seats'))};
-  saving=true;$('submitPlace').disabled=true;$('pickAgain').disabled=true;$('formError').hidden=true;
-  try{
-    const response=await fetch(placesAPI,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(values),signal:AbortSignal.timeout(15000)});
-    const data=await response.json();
-    if(!response.ok){
-      $('formError').textContent=data.error||'등록에 실패했습니다.';$('formError').hidden=false;return;
-    }
-    const rows=community[key]??=[];
-    if(!rows.some(p=>p.id===data.place.id))rows.push(data.place);
-    $('spotName').value='';$('addBox').close();
-    if(key===map){
-      browsing=true;$('regionFilter').value='shared';$('syncNotice').hidden=true;
-      refresh('u'+data.place.id);reveal(current());
-      notify('지역을 등록했습니다. 모두에게 공개됩니다.');
-    }
-    syncPlaces(key);
-  }catch{
-    $('formError').textContent='서버 응답을 확인할 수 없습니다. 지역 목록을 확인한 뒤 다시 시도하세요.';$('formError').hidden=false;
-  }finally{
-    saving=false;$('submitPlace').disabled=false;$('pickAgain').disabled=false;
-  }
-};
 function switchPlans(){
   cancel();changeMode('draw');browsing=false;refresh();reveal(current());
 }
@@ -693,24 +666,27 @@ $('shuffle').onclick=()=>{
   if(sorted.length===1)notify('현재 조건에 맞는 경로가 하나뿐입니다.');
   else notify('랜덤 추천 · '+routePick.name);
   sizeView(true);choose(routePick.id);
-  if(small())list.prepend($('card'+routePick.id));
+  if(small())list.prepend($('card'+routePick.id).parentElement);
 };
 $('split').onclick=()=>{split=true;switchPlans()};
 $('together').onclick=()=>{split=false;switchPlans()};
-$('browse').onclick=()=>{cancel();changeMode('draw');browsing=true;refresh();if(current())reveal(current());syncPlaces(map)};
-$('regionFilter').onchange=()=>{
-  refresh();
-  const compound=$('regionFilter').value==='compound';
-  reveal(current(),compound);
-  if(compound && small())canvas.scrollIntoView({block:'center'});
+$('carCount').onchange=switchPlans;
+$('rangeKm').oninput=e=>{
+  const n=e.target.valueAsNumber;
+  if(n>=.1&&n<=12){range=n;refresh();reveal(current())}
+};
+$('rangeKm').onchange=e=>{
+  const n=e.target.valueAsNumber;
+  if(!(n>=.1&&n<=12))notify('범위는 0.1~12km로 입력하세요.');
+  e.target.value=String(range);
 };
 $('includeSpot').onclick=()=>{
   const spot=current()?.stops[0];
   if(!spot || !route)return;
-  if(spot.km>MAX_KM+1e-10){notify('비행 경로에서 2km 밖에 있는 지역입니다.');return}
-  const nearby=recommend(maps[map].places,route,$('sort').value,community[map]||[]);
+  if(spot.km>range+1e-10){notify('비행 경로에서 '+range+'km 밖에 있는 지역입니다.');return}
+  const nearby=nearbyPlaces();
   const useSplit=team>1 && spot.capacity<=2;
-  const match=Planner.plans(nearby,team,useSplit,$('sort').value,spot.id,null,vehiclePool())[0];
+  const match=Planner.plans(nearby,team,useSplit,$('sort').value,spot.id,null,vehiclePool(),carCount())[0];
   if(!match){notify(vehicleMode()?'이 지역에서 차량 확보가 가능한 조합이 없습니다.':'이 지역과 함께 내릴 수 있는 조합이 없습니다.');return}
   split=useSplit;browsing=false;cancel();changeMode('draw');
   sizeView(true);refresh(match.id);choose(match.id);
@@ -721,8 +697,10 @@ setInterval(()=>{if(!document.hidden)syncPlaces(map)},30000);
 
 function landing(){
   const shared=decode(location.hash,maps);
+  if(zone)setPlanner(false);
   loadMap(shared?.map||'erangel',shared);
 }
+setupRegions();setupZones();
 landing();
 window.addEventListener('hashchange',landing);
 new ResizeObserver(()=>{

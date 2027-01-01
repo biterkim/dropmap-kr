@@ -14,23 +14,38 @@ const Planner = (() => {
     const heading = (Math.round(Math.atan2(p.x-jump.x,jump.y-p.y)*180/Math.PI)+360)%360;
     return {jump,t,km,heading};
   }
+  // Keep perpendicular distance for eligibility and risk. Jump on the inbound 700 m arc.
+  function descent(route,p){
+    const base=projection(route,p);
+    const [a,b]=route, length=distance(a,b), radius=700/8;
+    let t=base.t;
+    if(base.km<.7 && length){
+      const ux=(b.x-a.x)/length,uy=(b.y-a.y)/length;
+      const along=(p.x-a.x)*ux+(p.y-a.y)*uy;
+      const cross=(p.x-a.x)*uy-(p.y-a.y)*ux;
+      t=clamp((along-Math.sqrt(Math.max(0,radius**2-cross**2)))/length,0,1);
+    }
+    const jump={x:a.x+(b.x-a.x)*t,y:a.y+(b.y-a.y)*t};
+    const heading=(Math.round(Math.atan2(p.x-jump.x,jump.y-p.y)*180/Math.PI)+360)%360;
+    return {jump,t,heading,km:base.km,flightKm:distance(jump,p)*KM/SIZE};
+  }
   const MAX_SPREAD=1.2;
   const riskFor = km=>km<=.6?3:km<=1.2?2:1;
   function catalog(places,extra=[],route=null) {
     const all=places.map(([name,en,x,y,capacity,priority,group,roofs,stableId],id)=>({
       name,en,point:{x,y},capacity,priority,group,roofs,id:String(stableId??id)
     }));
-    for(const {name,x,y,capacity,id,nickname} of extra)
-      all.push({name,point:{x,y},capacity,priority:3,id:'u'+id,nickname});
+    for(const row of extra)
+      all.push({...row,point:{x:row.x,y:row.y},priority:3,id:(row.local?'l':'u')+row.id});
     if(route)for(const item of all){
-      Object.assign(item,projection(route,item.point));
+      Object.assign(item,descent(route,item.point));
       item.risk=riskFor(item.km);
     }
     return all;
   }
-  function recommend(places, route, order='priority',extra=[]) {
+  function recommend(places, route, order='priority',extra=[],range=MAX_KM) {
     if (!route || distance(...route)<1) return [];
-    return catalog(places,extra,route).filter(r=>r.km<=MAX_KM+1e-10).sort((a,b)=>{
+    return catalog(places,extra,route).filter(r=>r.km<=range+1e-10).sort((a,b)=>{
       if(order==='priority'&&a.priority!==b.priority)return b.priority-a.priority;
       if(order==='quiet')return b.km-a.km;
       return a.km-b.km;
@@ -59,38 +74,54 @@ const Planner = (() => {
   }
   const MAX_DRIVE=1.2;
   const kmBetween=(p,q)=>distance(p.point,q.point)*KM/SIZE;
-  function pickups(spawns,route,allowChance=false){
+  function pickups(spawns,route,allowChance=false,range=MAX_KM){
     if(!route||distance(...route)<1)return [];
     return spawns.flatMap(([name,x,y,chance],index)=>{
       if(chance<100&&!allowChance)return [];
-      const point={x,y},flight=projection(route,point);
-      if(flight.km>MAX_KM+1e-10)return [];
+      const point={x,y},flight=descent(route,point);
+      if(flight.km>range+1e-10)return [];
       return [{id:'v'+index,name,point,chance,...flight,risk:riskFor(flight.km)}];
     });
   }
-  // Move exactly one member's landing to the vehicle. Their farming seat stays reserved.
-  function viaVehicle(plan,options,order){
-    if(!options)return plan;
-    let best=null;
-    for(const farm of plan.stops){
-      const others=plan.stops.filter(s=>s!==farm||s.members.length>1);
-      for(const {car,drive} of options.get(farm.id)){
-        if(others.some(s=>kmBetween(s,car)>MAX_SPREAD+1e-9))continue;
-        const low=Math.min(car.km,...others.map(s=>s.km));
-        const high=Math.max(car.km,...others.map(s=>s.km));
-        const cost=(car.chance<100?4:0)+drive+(order==='quiet'?-low:order==='distance'?high:car.km*.18);
-        if(!best||cost<best.cost)best={car,drive,cost,farm,low,high};
+  // Each car is considered once. A bit is set when that member has a vehicle.
+  function viaVehicle(plan,cars,order,count){
+    if(!cars)return plan;
+    const seats=plan.stops.flatMap(farm=>farm.members.map(member=>({member,farm})));
+    if(count>seats.length||cars.length<count)return null;
+    const states=Array(1<<seats.length).fill(null);
+    states[0]={cost:0,picks:[]};
+    for(const car of cars){
+      const candidates=[];
+      for(let i=0;i<seats.length;i++){
+        const {farm,member}=seats[i],drive=kmBetween(car,farm);
+        if(drive>(count===1?MAX_DRIVE:3)+1e-9)continue;
+        if(count===1&&seats.some(s=>s.member!==member&&kmBetween(car,s.farm)>MAX_SPREAD+1e-9))continue;
+        const delta=order==='quiet'?farm.km-car.km:order==='distance'?car.km-farm.km:car.km*.18;
+        candidates.push({bit:1<<i,member,farm,drive,cost:(car.chance<100?20:0)+drive+drive*drive*.25+delta});
+      }
+      if(!candidates.length)continue;
+      for(let mask=states.length-1;mask>=0;mask--){
+        const previous=states[mask];
+        if(!previous||previous.picks.length===count)continue;
+        for(const c of candidates){
+          if(mask&c.bit)continue;
+          const next=mask|c.bit,cost=previous.cost+c.cost;
+          if(!states[next]||states[next].cost>cost){
+            states[next]={cost,picks:[...previous.picks,{car,...c}]};
+          }
+        }
       }
     }
+    const best=states.filter(s=>s&&s.picks.length===count).sort((a,b)=>a.cost-b.cost)[0];
     if(!best)return null;
-    const {car,drive,farm,low,high}=best;
-    const member=farm.members[0];
-    const vehicle={...car,drive,member,members:[member],farm};
-    const direct=plan.stops.map(s=>({...s,members:s.members.filter(n=>n!==member)})).filter(s=>s.members.length);
-    const landings=[vehicle,...direct];
+    const vehicles=best.picks.map(({car,member,farm,drive})=>({...car,member,members:[member],farm,drive})).sort((a,b)=>a.member-b.member);
+    const drivers=new Set(vehicles.map(v=>v.member));
+    const direct=plan.stops.map(s=>({...s,members:s.members.filter(n=>!drivers.has(n))})).filter(s=>s.members.length);
+    const landings=[...vehicles,...direct];
     const initialSpread=Math.max(...landings.flatMap(s=>landings.map(other=>kmBetween(s,other))));
-    const score=plan.score+drive*1.6+(car.chance<100?4:0);
-    return {...plan,vehicle,landings,initialSpread,min:low,max:high,risk:riskFor(low),score};
+    const min=Math.min(...landings.map(p=>p.km)),max=Math.max(...landings.map(p=>p.km));
+    const score=plan.score+best.cost*1.5/count+initialSpread*.32;
+    return {...plan,vehicle:vehicles[0],vehicles,landings,initialSpread,min,max,risk:riskFor(min),score};
   }
   function randomPlan(routes,selected,rng=Math.random){
     if(routes.length<2)return routes[0]||null;
@@ -98,10 +129,10 @@ const Planner = (() => {
     return others[Math.floor(rng()*others.length)];
   }
   const compare=(order)=>(a,b)=>order==='distance'?a.max-b.max:order==='quiet'?b.min-a.min:a.score-b.score;
-  function plans(available,team,split,order='priority',include=null,requested=null,cars=null){
+  function plans(available,team,split,order='priority',include=null,requested=null,cars=null,count=1){
     if(split==='all' && team>1){
-      const spread=plans(available,team,true,order,include,requested,cars);
-      const together=plans(available,team,false,order,include,requested,cars);
+      const spread=plans(available,team,true,order,include,requested,cars,count);
+      const together=plans(available,team,false,order,include,requested,cars,count);
       // Scores measure different things in the two modes. Alternate their best options.
       if(order==='priority'){
         const result=[];
@@ -113,10 +144,13 @@ const Planner = (() => {
       }
       return [...spread,...together].sort(compare(order));
     }
-    if(cars&&cars.length===0)return [];
-    const options=cars?new Map(available.map(s=>[s.id,cars.map(car=>({car,drive:kmBetween(car,s)}))
-      .filter(opt=>opt.drive<=MAX_DRIVE+1e-9)])):null;
-    const evaluate=items=>viaVehicle(makePlan(items,team),options,order);
+    if(cars&&(!Number.isInteger(count)||count<1||count>team||cars.length<count))return [];
+    const cache=new Map();
+    function evaluate(items){
+      const key=items.map(s=>s.id).sort().join('.');
+      if(!cache.has(key))cache.set(key,viaVehicle(makePlan(items,team),cars,order,count));
+      return cache.get(key);
+    }
     const combos=new Map();
     const pool=available.filter(p=>team===1 || !split ? p.capacity>=team : p.capacity<=2);
     const add=items=>{
@@ -164,11 +198,13 @@ const Planner = (() => {
     }
     return show;
   }
-  function encode(map,route,order,id,team=1,split=false,vehicle='') {
+  function encode(map,route,order,id,team=1,split=false,vehicle='',count=1,range=MAX_KM) {
     const q=new URLSearchParams({map,order,team,split:split==='all'?'all':split?'1':'0'});
     if(vehicle)q.set('car',vehicle);
+    if(vehicle&&count>1)q.set('count',count);
+    if(range!==MAX_KM)q.set('range',range);
     if(route)q.set('path',route.flatMap(p=>[p.x,p.y]).map(n=>+n.toFixed(4)).join(','));
-    if(id!=null)q.set('pin',id);
+    if(id!=null&&!String(id).includes('l'))q.set('pin',id);
     return '#'+q.toString();
   }
   function decode(hash, library) {
@@ -186,8 +222,10 @@ const Planner = (() => {
     return {map,route,order:['quiet','distance'].includes(order)?order:'priority',
       team:[1,2,3,4].includes(+q.get('team'))?+q.get('team'):1,split:q.get('split')==='all'?'all':q.get('split')==='1',
       ...(['fixed','chance'].includes(q.get('car'))?{vehicle:q.get('car')}:{}),
+      ...(+q.get('range')>=.1&&+q.get('range')<=12?{range:+q.get('range')}:{}),
+      ...([2,3,4].includes(+q.get('count'))&&+q.get('count')<=+q.get('team')?{count:+q.get('count')}:{}),
       id:/^u?\d{1,12}(\.u?\d{1,12}){0,3}$/.test(q.get('pin'))?q.get('pin'):null};
   }
-  return {SIZE,KM,MAX_KM,EXAMPLE,clamp,distance,projection,recommend,encode,decode,plans,riskFor,catalog,MAX_SPREAD,pickups,randomPlan,MAX_DRIVE};
+  return {SIZE,KM,MAX_KM,EXAMPLE,clamp,distance,projection,descent,recommend,encode,decode,plans,riskFor,catalog,MAX_SPREAD,pickups,randomPlan,MAX_DRIVE};
 })();
 if (typeof module !== 'undefined') module.exports = Planner;
