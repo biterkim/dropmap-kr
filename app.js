@@ -7,6 +7,7 @@ const paths = {
   link:'<path d="M10 13.8a4.8 4.8 0 0 0 7 .1l3-3.1a4.9 4.9 0 0 0-7-7l-1.7 1.7M14 10.2a4.8 4.8 0 0 0-7-.1l-3 3.1a4.9 4.9 0 0 0 7 7l1.7-1.7"/>',
   pen:'<path d="m15 5 4 4M4 16l-1 5 5-1L21 7a1.6 1.6 0 0 0 0-2l-2-2a1.6 1.6 0 0 0-2 0Z"/>',
   hand:'<path d="M7 12V5a1.6 1.6 0 1 1 3.2 0v6-8a1.6 1.6 0 1 1 3.2 0v8-7a1.6 1.6 0 0 1 3.2 0v7-4.3a1.6 1.6 0 0 1 3.2 0v8.8a6.5 6.5 0 0 1-6.5 6.5c-3.3 0-5-1.2-6.8-3.5l-4-5.8a1.7 1.7 0 0 1 2.6-2.2L7 12Z"/>',
+  move:'<path d="M12 3v18M3 12h18M9 6l3-3 3 3M9 18l3 3 3-3M6 9l-3 3 3 3M18 9l3 3-3 3"/>',
   undo:'<path d="M8 4 3 9l5 5M3 9h12a6 6 0 0 1 0 12h-3"/>',
   reset:'<path d="M3 12a9 9 0 1 0 2.4-6.1L3 8m0-6v6h6"/>',
   plus:'<path d="M5 12h14M12 5v14"/>',minus:'<path d="M5 12h14"/>',
@@ -30,7 +31,7 @@ const canvas = $('canvas'), list = $('list'), terrain = $('terrain');
 const historyByMap = {};
 const view = {w:0,h:0,side:0,ox:0,oy:0,min:0};
 let map, route, example, sorted=[], chosen=null, mode='draw', band=true;
-let pending=null, preview=null, gesture=null, pinch=null, keyCursor=null;
+let pending=null, preview=null, hover=null, gesture=null, pinch=null, keyCursor=null;
 let toastTimer,paintFrame,team=4,split='all',browsing=false,focusStop=null;
 let zone=false,range=MAX_KM;
 const carCount=()=>Math.min(team,Number($('carCount').value)||1);
@@ -41,7 +42,10 @@ function nearbyPlaces(){
 }
 const placesAPI='/api/places';
 const vehicleMode=()=>$('carFirst').checked?(['vikendi','deston'].includes(map)&&$('allowChance').checked?'chance':'fixed'):'';
-const vehiclePool=()=>vehicleMode()?Planner.pickups(vehicleSpawns[map],route,vehicleMode()==='chance',range):null;
+// Driving distance follows roads and bridges, so places cut off by water never match.
+const driveLimit=()=>carCount()===1?1200:3000;
+const vehiclePool=()=>vehicleMode()?Navigation.vehicles(map,Planner.pickups(vehicleSpawns[map],route,vehicleMode()==='chance',range),driveLimit()):null;
+const listing=()=>browsing&&mode!=='register';
 const markersFor=plan=>plan.vehicles?[...plan.vehicles,...plan.stops]:plan.stops;
 const MAX_ZOOM=12;
 const colors=['#65deff','#ffcd4b','#ff8b9d','#7ce2a5'];
@@ -90,13 +94,34 @@ function zoomTo(side,anchor={x:view.w/2,y:view.h/2},origin=anchor) {
 function reveal(plan,zoom=false) {
   if(!plan)return;
   const coords=markersFor(plan).map(p=>p.point);
-  if(zone&&!browsing)coords.push(...(plan.stops[0].way||[]));
+  if(zone&&!browsing)for(const t of plan.stops[0].trips||[])coords.push(...t.way);
+  for(const s of plan.vehicles||plan.stops)coords.push(...(s.trip?.way||[]));
   if(!zoom)for(const p of plan.landings||plan.stops)if(p.jump)coords.push(p.jump);
   const xs=coords.map(p=>p.x),ys=coords.map(p=>p.y);
   const x0=Math.min(...xs),x1=Math.max(...xs),y0=Math.min(...ys),y1=Math.max(...ys);
   const side=Math.min(zoom?(plan.stops.some(s=>s.roofs||s.farm)||plan.vehicle?7600:view.min*4):view.side,(view.w-110)*SIZE/Math.max(1,x1-x0),(view.h-180)*SIZE/Math.max(1,y1-y0));
   if(!zoom && coords.map(screen).every(p=>p.x>50 && p.y>90 && p.x<view.w-55 && p.y<view.h-85))return;
   zoomTo(side,{x:view.w/2,y:view.h/2},screen({x:(x0+x1)/2,y:(y0+y1)/2}));
+}
+const linePath=pts=>pts.map((p,i)=>(i?'L':'M')+p.x+' '+p.y).join(' ');
+// Direction marks at even screen distances along a polyline.
+function wayArrows(pts,color,gap=92){
+  let out='',left=gap/2,count=0;
+  for(let i=1;i<pts.length&&count<40;i++){
+    const a=pts[i-1],b=pts[i],len=distance(a,b);
+    const angle=Math.atan2(b.y-a.y,b.x-a.x)*180/Math.PI;
+    while(left<=len&&count<40){
+      const t=left/len,x=a.x+(b.x-a.x)*t,y=a.y+(b.y-a.y)*t;
+      if(x>-20&&y>-20&&x<view.w+20&&y<view.h+20){
+        const d='M-4 -5 3 0-4 5',at=`transform="translate(${x} ${y}) rotate(${angle})" stroke-linecap="round" stroke-linejoin="round" fill="none"`;
+        out+=`<path d="${d}" ${at} stroke="#101620" stroke-width="6"/><path d="${d}" ${at} stroke="${color}" stroke-width="2.6"/>`;
+        count++;
+      }
+      left+=gap;
+    }
+    left-=len;
+  }
+  return out;
 }
 function routeView(line, active, draft) {
   const [a,b] = line.map(screen), len=distance(a,b), angle=Math.atan2(b.y-a.y,b.x-a.x)*180/Math.PI;
@@ -132,12 +157,10 @@ function routeView(line, active, draft) {
       <circle cx="${j.x}" cy="${j.y}" r="5" fill="#101820" stroke="${color}" stroke-width="2.5"/>`;
   }
   if(active?.vehicles&&!draft)for(const car of active.vehicles){
-    const a=screen(car.point),b=screen(car.farm.point);
-    const d=`M${a.x} ${a.y} L${b.x} ${b.y}`,color=colors[car.member-1];
-    const angle=Math.atan2(b.y-a.y,b.x-a.x)*180/Math.PI;
-    out+=`<path d="${d}" stroke="#101620" stroke-width="7"/><path d="${d}" stroke="${color}" stroke-width="3.5"/>
-      <circle cx="${a.x}" cy="${a.y}" r="8" fill="#151a20" stroke="${color}" stroke-width="2.5"/>`;
-    if(distance(a,b)>29)out+=`<path d="M-6 -6 4 0-6 6" transform="translate(${(a.x+b.x)/2} ${(a.y+b.y)/2}) rotate(${angle})" stroke="${color}" stroke-width="3" stroke-linecap="round" fill="none"/>`;
+    const a=screen(car.point),pts=(car.trip?.way||[car.point,car.farm.point]).map(screen);
+    const d=linePath(pts),color=colors[car.member-1];
+    out+=`<g fill="none" stroke-linejoin="round" stroke-linecap="round"><path d="${d}" stroke="#101620" stroke-width="7"/><path d="${d}" stroke="${color}" stroke-width="3.5"/></g>
+      <circle cx="${a.x}" cy="${a.y}" r="8" fill="#151a20" stroke="${color}" stroke-width="2.5"/>`+wayArrows(pts,color);
   }
   return out;
 }
@@ -152,13 +175,16 @@ function paint() {
   const line=preview || (pending?[pending,pending]:route);
   const draft=!!(pending||preview);
   const active=mode==='register'?null:current();
-  $('overlay').innerHTML=zone?zoneOverlay(active):line?routeView(line,active,draft):'';
+  const inList=listing();
+  $('overlay').innerHTML=zone?zoneOverlay(active):line?routeView(line,inList?null:active,draft):'';
+  directoryStatus();zoneWarning(active);
   if(keyCursor) {
     const p=screen(keyCursor);
     Object.assign($('cursor').style,{left:p.x+'px',top:p.y+'px'});
   }
   $('cursor').hidden=!keyCursor;
   const pins=$('markers');
+  if(inList&&!draft){drawDirectory();return}
   if(draft || !active){
     pins.replaceChildren();
     if(mode==='register'&&picked){
@@ -233,7 +259,7 @@ function paint() {
     marker.title=zone?(focusStop?'지도 전체 보기':'추천 경로 확대'):s.farm?'차량과 파밍지 확대':!s.roofs?s.name:focusStop!==s.id?'건물군 확대':stops.length>1?'팀 위치 보기':'지도 전체 보기';
     marker.style.setProperty('--clr',clr);
     marker.style.left=slot.x+'px';marker.style.top=slot.y+'px';
-    const caption=zone?(s.nickname?esc(s.nickname):'기본 자리'):s.farm?`차량 확보 → ${esc(s.farm.name)} · ${Math.round(s.drive*1000)}m`:
+    const caption=zone?(s.nickname?esc(s.nickname):'기본 자리'):s.farm?`차량 확보 → ${esc(s.farm.name)} · ${Math.round(s.drive*1000)}m${roadText(s.trip)}`:
       `${s.roofs?'소도시 · ':''}${s.capacity}인 권장${s.nickname?' · '+esc(s.nickname):''}`;
     marker.innerHTML=(s.members.length?badges(s.members):icon('pin'))+(s.farm?icon('car'):'')+(open?`<span class="mapTag">${esc(s.name)}${s.km!=null?' · '+fmt(s.km)+'km':''}<small>${caption}</small></span>`:'');
     if(open){
@@ -263,6 +289,7 @@ function jump(s){
   const dir=['북','북동','동','남동','남','남서','서','북서'][Math.round(s.heading/45)%8];
   return Math.round(s.t*100)+'% 낙하 · '+(s.flightKm<.005?'바로 아래':Math.round(s.flightKm*1000)+'m · '+dir+' '+s.heading+'°');
 }
+const roadText=t=>t?' · 도로 '+t.paved+'%'+(t.bridges?' · 다리':''):'';
 const carName=v=>v.name+(v.chance<100?' '+v.chance+'%':'');
 function summary(plan){
   const {stops,vehicle:v,vehicles}=plan;
@@ -271,7 +298,7 @@ function summary(plan){
   const modeLine=separated?'짤파밍 · '+stops.map(p=>p.members.length).join('+')+'인 · 최대 '+Math.round(plan.spread*1000)+'m':
     (team===1?(stops[0].roofs?'소도시 · ':''):'한곳 파밍 · ')+stops[0].capacity+'인 권장';
   return `<span class="row"><span class="place"><b>${esc(plan.name)}</b><small>${modeLine}${by?' · '+esc(by):''}</small>
-    ${v?`<span class="driverLine">${icon('car')}${vehicles.length>1?vehicles.length+'대 확보 · 각자 차량에 낙하':v.member+'번 '+carName(v)+' 확보 → '+Math.round(v.drive*1000)+'m 이동'}</span>`:''}</span>
+    ${v?`<span class="driverLine">${icon('car')}${vehicles.length>1?vehicles.length+'대 확보 · 각자 차량에 낙하':v.member+'번 '+carName(v)+' 확보 → '+Math.round(v.drive*1000)+'m 이동'+roadText(v.trip)}</span>`:''}</span>
     <span class="stats"><strong>${plan.max-plan.min>=.005?fmt(plan.min)+'–':''}${fmt(plan.max)} <span>km</span></strong>${risk(plan)}</span></span>`;
 }
 function assignment(plan){
@@ -279,7 +306,7 @@ function assignment(plan){
   return '<span class="assignment">'+(plan.landings||plan.stops).map(s=>{
     const farm=s.farm||s;
     const name=esc(plan.same?farm.name.slice(farm.group.length+1):farm.name);
-    const title=s.farm?`<b class="drive">${carName(s)} → ${name} · ${Math.round(s.drive*1000)}m</b>`:
+    const title=s.farm?`<b class="drive">${carName(s)} → ${name} · ${Math.round(s.drive*1000)}m${s.trip?' · '+timeText(s.trip.seconds):''}</b>`:
       `<b>${name} <em>${s.capacity}인 권장</em></b>`;
     return `<span class="memberRow"><span class="members">${badges(s.members)}</span>
       <span class="memberPlace">${title}<small>${jump(s)}</small>${farm.nickname?'<small>등록 · '+esc(farm.nickname)+'</small>':''}</span>
@@ -327,7 +354,8 @@ function drawList(){
 list.addEventListener('click',e=>{
   const action=e.target.closest('[data-act]');if(action)return handleRegion(action);
   const card=e.target.closest('.card');
-  if(card)choose(card.dataset.id,false,browsing);
+  if(!card)return;
+  if(browsing)showRegion(card.dataset.id,true);else choose(card.dataset.id);
 });
 function refresh(id=null){
   updateDirectoryUI();
@@ -367,11 +395,11 @@ function refresh(id=null){
     }
   }
   if(browsing){
-    $('tip').innerHTML=zone?'지도에 찍은 적 위치는 임시로 적용됩니다. <strong>추천 제외</strong>는 이 브라우저에 저장됩니다.':$('regionFilter').value==='compound'
-      ?'<strong>소도시</strong>는 건물이 3동 이상 모여 있는 곳입니다. 지역을 누르면 건물 위치가 원으로 표시됩니다.'
-      :'지역을 누르면 위치가 확대됩니다. <strong>소도시</strong>를 선택하면 작은 건물군만 볼 수 있어요.';
+    $('tip').innerHTML=$('regionFilter').value==='excluded'
+      ?'지도의 <strong>빨간 영역</strong>을 누르고 제외 해제를 선택하면 다시 추천됩니다.'
+      :'지도에 표시된 <strong>영역을 누르고</strong> 추천 제외를 선택하세요. 제외 설정은 이 브라우저에 저장됩니다.';
   }else if(vehicleMode()){
-    $('tip').innerHTML='<strong>자동차 아이콘</strong>을 누르면 이동 구간이 확대됩니다. 점선은 낙하, 실선은 차량에서 파밍지까지의 직선거리입니다.';
+    $('tip').innerHTML='<strong>자동차 아이콘</strong>을 누르면 이동 구간이 확대됩니다. 점선은 낙하, 실선은 <strong>도로와 다리</strong>를 따라가는 예상 주행로입니다. 물에 막힌 곳은 추천하지 않습니다.';
   }else if(example){
     $('tip').innerHTML='<strong>예시 경로</strong>입니다. 지도에 직선을 그려보세요. '+(current()?.stops.some(s=>s.roofs)
       ?'지도에서 <strong>팀원 번호</strong>를 누르면 건물군이 확대됩니다.'
@@ -385,14 +413,14 @@ function refresh(id=null){
   $('sort').disabled=!route || !sorted.length;
   if(!sorted.length) {
     const noCar=!browsing && route && vehicleMode();
-    const title=browsing?'조건에 맞는 지역이 없어요':!route?'비행 경로를 그려주세요':noCar?'차량을 먼저 확보할 경로가 없어요':'조건에 맞는 경로가 없어요';
-    const copy=browsing?'다른 분류를 선택하거나 검색어를 바꿔 보세요.':!route?'시작점과 끝점을 누르거나 원하는 방향으로 드래그하세요.':
-      noCar?(map==='vikendi'&&vehicleMode()==='fixed'?'비켄디 지도에는 70% 차량만 표시되어 있습니다. 위에서 확률 차량을 허용할 수 있어요.':carCount()+'대와 파밍지가 모두 '+range+'km 이내여야 합니다. 차량 수나 반경을 바꿔보세요.'):
+    const title=browsing?($('regionFilter').value==='excluded'&&!$('placeSearch').value?'제외한 지역이 없어요':'조건에 맞는 지역이 없어요'):!route?'비행 경로를 그려주세요':noCar?'차량을 먼저 확보할 경로가 없어요':'조건에 맞는 경로가 없어요';
+    const copy=browsing?($('regionFilter').value==='excluded'&&!$('placeSearch').value?'지역 목록에서 지도 영역을 누르면 추천에서 뺄 수 있습니다.':'다른 분류를 선택하거나 검색어를 바꿔 보세요.'):!route?'시작점과 끝점을 누르거나 원하는 방향으로 드래그하세요.':
+      noCar?(map==='vikendi'&&vehicleMode()==='fixed'?'비켄디 지도에는 70% 차량만 표시되어 있습니다. 위에서 확률 차량을 허용할 수 있어요.':carCount()+'대와 파밍지가 모두 '+range+'km 이내이고 육로로 이어져야 합니다. 차량 수나 반경을 바꿔보세요.'):
       '비행 경로나 파밍 방식을 변경해 보세요.';
-    const action=browsing?'지역 등록':noCar?'차량 없이 추천':route&&split!=='all'?'전체 보기':'예시 경로 보기';
+    const action=browsing?($('regionFilter').value==='excluded'?'지역 목록 보기':'지역 등록'):noCar?'차량 없이 추천':route&&split!=='all'?'전체 보기':'예시 경로 보기';
     list.innerHTML=`<div class="empty">${icon('pin')}<h3>${title}</h3><p>${copy}</p><button class="show-example">${action}</button></div>`;
     list.querySelector('button').onclick=()=>{
-      if(browsing)return beginRegistration();
+      if(browsing)return $('regionFilter').value==='excluded'?openDirectory():beginRegistration();
       if(noCar){$('carFirst').checked=false;return switchPlans()}
       if(route&&split!=='all'){split='all';return switchPlans()}
       sizeView();commit(EXAMPLE,true);
@@ -405,12 +433,14 @@ function changeMode(next) {
   $('placing').hidden=mode!=='register';
   canvas.classList.toggle('adding',mode==='register');
   schedulePaint();
-  canvas.classList.toggle('pan',mode==='pan');
+  canvas.classList.toggle('pan',mode==='pan'||mode==='move');
+  canvas.classList.toggle('moving',mode==='move');
+  $('moveCircles').setAttribute('aria-pressed',mode==='move');
   if(zone)for(const el of $('zoneTools').querySelectorAll('[data-tool]'))el.setAttribute('aria-pressed',mode==='draw'&&el.dataset.tool===zoneTool);
   for(const id of ['draw','pan']) $(id).setAttribute('aria-pressed',id===mode);
 }
 function cancel() {
-  gesture=null;pending=null;preview=null;pinch=null;keyCursor=null;
+  gesture=null;pending=null;preview=null;hover=null;pinch=null;keyCursor=null;
   canvas.classList.remove('panning');
   hint();schedulePaint();
   if(!zone){
@@ -484,7 +514,7 @@ canvas.addEventListener('contextmenu',e=>e.preventDefault());
 canvas.addEventListener('pointerdown',e=>{
   if(e.target.closest('.teamPin') || e.button>2)return;
   const p=local(e);
-  keyCursor=null;
+  keyCursor=null;hover=null;
   canvas.setPointerCapture(e.pointerId);
   touches.set(e.pointerId,p);
   if(touches.size>=2) {
@@ -494,9 +524,10 @@ canvas.addEventListener('pointerdown',e=>{
     return;
   }
   const endpoint=!zone && !pending && route ? route.findIndex(point=>distance(screen(point),p)<(e.pointerType==='touch'?25:16)):-1;
-  const action=(mode==='pan'||e.button!==0||e.shiftKey)?'pan':mode==='register'?'place':endpoint!==-1?'adjust':'draw';
-  gesture={id:e.pointerId, p, action,endpoint,ox:view.ox,oy:view.oy,moved:false};
-  if(action==='pan')canvas.classList.add('panning');
+  const circle=zone&&!browsing&&e.button===0&&!e.shiftKey&&(mode==='pan'||mode==='move')?circleHit(p):null;
+  const action=circle?'circle':(mode==='pan'||mode==='move'||e.button!==0||e.shiftKey)?'pan':mode==='register'?'place':endpoint!==-1?'adjust':'draw';
+  gesture={id:e.pointerId, p, action,endpoint,circle,last:p,button:e.button,ox:view.ox,oy:view.oy,moved:false};
+  if(action==='pan'||action==='circle')canvas.classList.add('panning');
   else if(!inside(p) && endpoint===-1){gesture=null;notify('지도 안에서 시작점을 선택하세요');}
 });
 canvas.addEventListener('pointermove',e=>{
@@ -510,6 +541,8 @@ canvas.addEventListener('pointermove',e=>{
   if(!gesture){
     if(pending && e.pointerType!=='touch'){
       preview=[pending,world(p)];schedulePaint();
+    }else if(e.pointerType!=='touch'&&zoneHover()){
+      hover=inside(p)?world(p):null;schedulePaint();
     }
     return;
   }
@@ -519,6 +552,8 @@ canvas.addEventListener('pointermove',e=>{
   g.moved=true;
   if(g.action==='pan'||g.action==='place'){
     view.ox=g.ox+p.x-g.p.x;view.oy=g.oy+p.y-g.p.y;constrain();
+  } else if(g.action==='circle'){
+    g.last=p;
   } else if(g.action==='adjust'){
     preview=route.map((pt,i)=>i===g.endpoint?world(p):pt);
   } else preview=[pending||world(g.p),world(p)];
@@ -531,7 +566,14 @@ function release(e,aborted) {
   const g=gesture,p=local(e);
   gesture=null;canvas.classList.remove('panning');
   if(aborted){cancel();return}
-  if(g.action==='pan')return;
+  if(g.action==='circle'){
+    if(g.moved)dropCircle(g,p);else schedulePaint();
+    return;
+  }
+  if(g.action==='pan'){
+    if(!g.moved&&g.button===0){if(listing())tapRegion(p);else if(zone)tapEnemy(p)}
+    return;
+  }
   if(g.action==='place'){if(!g.moved && inside(p))openForm(world(p));return}
   if(zone){zoneGesture(pending||world(g.p),pending||g.moved?world(p):null);return}
   if(g.action==='adjust'){
@@ -547,6 +589,7 @@ function release(e,aborted) {
 }
 canvas.addEventListener('pointerup',e=>release(e,false));
 canvas.addEventListener('pointercancel',e=>release(e,true));
+canvas.addEventListener('pointerleave',()=>{if(hover){hover=null;schedulePaint()}});
 canvas.addEventListener('lostpointercapture',e=>{if(touches.has(e.pointerId))release(e,true)});
 canvas.addEventListener('wheel',e=>{
   if(gesture || !e.deltaY)return;
@@ -559,7 +602,10 @@ for(const [key,m] of Object.entries(maps)){
   tab.onclick=()=>{if(map!==key)loadMap(key)};
   $('tabs').append(tab);
 }
-$('draw').onclick=()=>{cancel();changeMode('draw');sizeView(true);hint('지도를 드래그하거나 두 지점을 클릭하세요')};
+$('draw').onclick=()=>{
+  if(browsing){browsing=false;refresh(activeHistory().chosen)}
+  cancel();changeMode('draw');sizeView(true);hint('지도를 드래그하거나 두 지점을 클릭하세요');
+};
 $('pan').onclick=()=>{cancel();changeMode('pan')};
 $('undo').onclick=undo;
 $('reset').onclick=()=>{if(zone)return clearZone(false);commit(null);sizeView(true)};
@@ -596,7 +642,7 @@ document.querySelectorAll('dialog').forEach(dialog=>dialog.onclick=e=>{
 });
 document.addEventListener('keydown',e=>{
   if(document.querySelector('dialog[open]') || e.target.closest('select,input'))return;
-  if(e.key==='Escape'){cancel();changeMode(zone?'pan':'draw');return}
+  if(e.key==='Escape'){directoryPin=null;cancel();changeMode(zone||browsing?'pan':'draw');return}
   if(e.ctrlKey||e.metaKey){
     if(e.code==='KeyZ'){e.preventDefault();undo()}
     return;
@@ -620,7 +666,7 @@ document.addEventListener('keydown',e=>{
   }
   if(e.key==='Enter' && keyCursor){
     e.preventDefault();
-    if(mode==='register')openForm(keyCursor);else if(zone)zoneGesture(pending||keyCursor,pending?keyCursor:null);else if(pending)finish(pending,keyCursor);else start(keyCursor);
+    if(mode==='register')openForm(keyCursor);else if(listing())tapRegion(screen(keyCursor));else if(zone)zoneGesture(pending||keyCursor,pending?keyCursor:null);else if(pending)finish(pending,keyCursor);else start(keyCursor);
   }
 });
 function beginRegistration(){
@@ -640,12 +686,12 @@ function openForm(p){
   schedulePaint();
 }
 $('register').onclick=beginRegistration;
-$('stopAdding').onclick=()=>{cancel();changeMode(zone?'pan':'draw')};
+$('stopAdding').onclick=()=>{cancel();changeMode(zone||browsing?'pan':'draw')};
 $('pickAgain').onclick=()=>{again=true;$('addBox').close()};
 $('addBox').addEventListener('close',()=>{
   picked=null;
   if(again){again=false;beginRegistration()}
-  else changeMode(zone?'pan':'draw');
+  else changeMode(zone||browsing?'pan':'draw');
   schedulePaint();
 });
 function switchPlans(){
@@ -700,7 +746,7 @@ function landing(){
   if(zone)setPlanner(false);
   loadMap(shared?.map||'erangel',shared);
 }
-setupRegions();setupZones();
+setupRegions();setupZones();setupPhases();setupMapList();
 landing();
 window.addEventListener('hashchange',landing);
 new ResizeObserver(()=>{

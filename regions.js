@@ -66,9 +66,10 @@ function updateDirectoryUI(){
   $('zoneControls').hidden=!zone;
 }
 function openDirectory(filter='all',id=null){
-  cancel();changeMode(zone?'pan':'draw');browsing=true;
+  cancel();changeMode('pan');browsing=true;directoryPin=id;sizeView(true);
   $('regionFilter').value=filter;$('placeSearch').value='';
-  refresh(id);if(current())reveal(current());syncPlaces(map);
+  refresh(id);if(id&&current())reveal(current(),true);syncPlaces(map);
+  if(small())canvas.scrollIntoView({block:'center'});
 }
 const generations=new Map();
 async function syncPlaces(key,requested=null){
@@ -166,6 +167,7 @@ async function handleRegion(btn){
   try{
     if(action==='toggle'){
       const restore=excluded().includes(id);
+      if(directoryPin===id)directoryPin=null;
       setExclusion(dir,id,restore);notify(restore?'추천 제외를 해제했습니다.':'이 지역을 추천에서 제외했습니다.');
     }else if(action==='delete'&&s.nickname){
       const scope=s.local?'이 브라우저에서':'모든 사용자의 공개 목록에서';
@@ -209,11 +211,10 @@ function setupRegions(){
   $('spotForm').onsubmit=saveRegion;
   $('openExcluded').onclick=()=>openDirectory(browsing&&$('regionFilter').value==='excluded'?'all':'excluded');
   $('hideUsers').onchange=e=>{writeSetting('hide-user',e.target.checked);refresh();if(!browsing)reveal(current())};
-  $('placeSearch').oninput=()=>{refresh();reveal(current())};
+  $('placeSearch').oninput=()=>{directoryPin=null;sizeView(true);refresh();if(sorted.length===1){directoryPin=chosen;reveal(current())}};
   $('regionFilter').onchange=()=>{
     $('placeSearch').value='';
-    refresh();const compound=$('regionFilter').value==='compound';
-    reveal(current(),compound);if(compound&&small())canvas.scrollIntoView({block:'center'});
+    directoryPin=null;sizeView(true);refresh();
   };
   for(const id of ['browse','browseZone'])$(id).onclick=()=>openDirectory();
   window.addEventListener('storage',e=>{if(e.key?.startsWith('dropmap:'))refresh(chosen)});

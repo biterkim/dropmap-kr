@@ -49,17 +49,19 @@ const Safety=(()=>{
       return result;
     };
   }
-  function recommend(points,state,order){
+  function recommend(points,state,order,routeOptions=null){
     const {now,next,me,avoid}=state,target=next||now;
     if(!target)return [];
-    const path=routing(me,avoid),results=[];
+    const path=routeOptions?null:routing(me,avoid),results=[];
     for(const s of points){
       if(!inCircle(s.point,target)|| (now&&next&&!inCircle(s.point,now)) || avoid.some(c=>inCircle(s.point,c)))continue;
-      const way=path(s.point);
+      const trips=routeOptions?routeOptions(s.point):[];
+      const way=routeOptions?(me?trips[0]?.way:[]):path(s.point);
       if(!way)continue;
-      const center=dist(s.point,target)*8,near=me?dist(s.point,me)*8:null;
+      // Straight lines mislead across water, so prefer the shortest route when one is known.
+      const center=dist(s.point,target)*8,near=!me?null:trips.length?Math.min(...trips.map(t=>t.travel)):dist(s.point,me)*8;
       const travel=way.slice(1).reduce((n,q,i)=>n+dist(q,way[i])*8,0);
-      results.push({...s,center,near,travel,way});
+      results.push({...s,center,near,travel,way,trips});
     }
     if(order==='random'){
       for(let i=results.length-1;i>0;i--){

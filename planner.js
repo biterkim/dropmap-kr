@@ -93,11 +93,15 @@ const Planner = (() => {
     for(const car of cars){
       const candidates=[];
       for(let i=0;i<seats.length;i++){
-        const {farm,member}=seats[i],drive=kmBetween(car,farm);
-        if(drive>(count===1?MAX_DRIVE:3)+1e-9)continue;
+        const {farm,member}=seats[i],direct=kmBetween(car,farm),limit=count===1?MAX_DRIVE:3;
+        if(direct>limit+1e-9)continue;
+        const trip=car.trip?.(farm.point);
+        if(car.trip&&!trip)continue;
+        const drive=trip?trip.travel/1000:direct;
+        if(drive>limit+1e-9)continue;
         if(count===1&&seats.some(s=>s.member!==member&&kmBetween(car,s.farm)>MAX_SPREAD+1e-9))continue;
         const delta=order==='quiet'?farm.km-car.km:order==='distance'?car.km-farm.km:car.km*.18;
-        candidates.push({bit:1<<i,member,farm,drive,cost:(car.chance<100?20:0)+drive+drive*drive*.25+delta});
+        candidates.push({bit:1<<i,member,farm,drive,trip,cost:(car.chance<100?20:0)+drive+drive*drive*.25+(trip?.seconds||0)*.004+delta});
       }
       if(!candidates.length)continue;
       for(let mask=states.length-1;mask>=0;mask--){
@@ -114,7 +118,7 @@ const Planner = (() => {
     }
     const best=states.filter(s=>s&&s.picks.length===count).sort((a,b)=>a.cost-b.cost)[0];
     if(!best)return null;
-    const vehicles=best.picks.map(({car,member,farm,drive})=>({...car,member,members:[member],farm,drive})).sort((a,b)=>a.member-b.member);
+    const vehicles=best.picks.map(({car,member,farm,drive,trip})=>({...car,member,members:[member],farm,drive,trip})).sort((a,b)=>a.member-b.member);
     const drivers=new Set(vehicles.map(v=>v.member));
     const direct=plan.stops.map(s=>({...s,members:s.members.filter(n=>!drivers.has(n))})).filter(s=>s.members.length);
     const landings=[...vehicles,...direct];
