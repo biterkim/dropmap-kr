@@ -46,7 +46,7 @@ const vehicleMode=()=>$('carFirst').checked?(['vikendi','deston'].includes(map)&
 // Driving distance follows roads and bridges, so places cut off by water never match.
 const driveLimit=()=>carCount()===1?1200:3000;
 const vehiclePool=()=>vehicleMode()?Navigation.vehicles(map,Planner.pickups(vehicleSpawns[map],route,vehicleMode()==='chance',range),driveLimit()):null;
-const listing=()=>browsing&&mode!=='register';
+const listing=()=>browsing&&!placing();
 const markersFor=plan=>plan.vehicles?[...plan.vehicles,...plan.stops]:plan.stops;
 const MAX_ZOOM=12;
 const colors=['#65deff','#ffcd4b','#ff8b9d','#7ce2a5'];
@@ -175,7 +175,7 @@ function paint() {
   $('scale').firstElementChild.textContent=km===1?'1 km':km*1000+' m';
   const line=preview || (pending?[pending,pending]:route);
   const draft=!!(pending||preview);
-  const active=mode==='register'?null:current();
+  const active=placing()?null:current();
   const inList=listing();
   $('overlay').innerHTML=zone?zoneOverlay(active):line?routeView(line,inList?null:active,draft):'';
   directoryStatus();zoneWarning(active);
@@ -188,10 +188,7 @@ function paint() {
   if(inList&&!draft){drawDirectory();return}
   if(draft || !active){
     pins.replaceChildren();
-    if(mode==='register'&&picked){
-      const p=screen(picked);
-      $('overlay').insertAdjacentHTML('beforeend',`<circle cx="${p.x}" cy="${p.y}" r="${spotSize()/8*view.side/SIZE}" stroke="#68f2b2" stroke-width="2" fill="#68f2b233"/><circle cx="${p.x}" cy="${p.y}" r="10" stroke="white" stroke-width="3" fill="var(--gold)"/>`);
-    }
+    if(placing())$('overlay').insertAdjacentHTML('beforeend',drawRegion());
     return;
   }
   const taken=[];
@@ -433,8 +430,11 @@ function refresh(id=null){
 }
 function changeMode(next) {
   mode=next;
-  $('placing').hidden=mode!=='register';
-  canvas.classList.toggle('adding',mode==='register');
+  $('placing').hidden=!placing();
+  $('placingText').textContent=mode==='edit'?'원을 끌면 이동, 흰 점을 끌면 크기가 바뀝니다':'지도를 끌어 지역 크기를 정하세요';
+  $('stopAdding').hidden=!!regionDraft;
+  canvas.classList.toggle('adding',placing());
+  canvas.style.cursor='';ghost=null;
   schedulePaint();
   canvas.classList.toggle('pan',mode==='pan'||mode==='move');
   canvas.classList.toggle('moving',mode==='move');
@@ -443,7 +443,7 @@ function changeMode(next) {
   for(const id of ['draw','pan']) $(id).setAttribute('aria-pressed',id===mode);
 }
 function cancel() {
-  gesture=null;pending=null;preview=null;hover=null;pinch=null;keyCursor=null;
+  gesture=null;pending=null;preview=null;hover=null;sketch=null;ghost=null;pinch=null;keyCursor=null;
   canvas.classList.remove('panning');
   hint();schedulePaint();
   if(!zone){
@@ -472,6 +472,7 @@ function undo() {
   cancel();refresh(last.chosen);
 }
 function loadMap(key,shared=null) {
+  closeEditor(false);
   if(map&&!zone)Object.assign(activeHistory(),{route,example,chosen});
   map=key;
   const data=historyByMap[key]??={route:EXAMPLE,example:true,past:[],chosen:null};
@@ -528,10 +529,11 @@ canvas.addEventListener('pointerdown',e=>{
   }
   const endpoint=!zone && !pending && route ? route.findIndex(point=>distance(screen(point),p)<(e.pointerType==='touch'?25:16)):-1;
   const circle=zone&&!browsing&&e.button===0&&!e.shiftKey&&(mode==='pan'||mode==='move')?circleHit(p):null;
-  const action=circle?'circle':(mode==='pan'||mode==='move'||e.button!==0||e.shiftKey)?'pan':mode==='register'?'place':endpoint!==-1?'adjust':'draw';
-  gesture={id:e.pointerId, p, action,endpoint,circle,last:p,button:e.button,ox:view.ox,oy:view.oy,moved:false};
+  const touch=e.pointerType==='touch',part=mode==='edit'&&e.button===0&&!e.shiftKey?regionPart(p,touch):null;
+  const action=circle?'circle':part?'region':(mode==='edit'||mode==='pan'||mode==='move'||e.button!==0||e.shiftKey)?'pan':mode==='register'?'place':endpoint!==-1?'adjust':'draw';
+  gesture={id:e.pointerId, p, action,endpoint,circle,part,region:{...regionDraft},last:p,button:e.button,ox:view.ox,oy:view.oy,moved:false};
   if(action==='pan'||action==='circle')canvas.classList.add('panning');
-  else if(!inside(p) && endpoint===-1){gesture=null;notify('지도 안에서 시작점을 선택하세요');}
+  else if(!inside(p) && endpoint===-1 && !part){gesture=null;notify('지도 안에서 시작점을 선택하세요');}
 });
 canvas.addEventListener('pointermove',e=>{
   const p=local(e);
@@ -544,6 +546,9 @@ canvas.addEventListener('pointermove',e=>{
   if(!gesture){
     if(pending && e.pointerType!=='touch'){
       preview=[pending,world(p)];schedulePaint();
+    }else if(e.pointerType!=='touch'&&placing()){
+      ghost=mode==='register'&&inside(p)?regionAt(world(p).x,world(p).y):null;
+      regionCursor(p);schedulePaint();
     }else if(e.pointerType!=='touch'&&zoneHover()){
       hover=inside(p)?world(p):null;schedulePaint();
     }
@@ -553,7 +558,9 @@ canvas.addEventListener('pointermove',e=>{
   const g=gesture;
   if(!g.moved && distance(g.p,p)<5)return;
   g.moved=true;
-  if(g.action==='pan'||g.action==='place'){
+  if(g.action==='place')sketch=regionBox(world(g.p),world(p));
+  else if(g.action==='region')shapeRegion(g,p);
+  else if(g.action==='pan'){
     view.ox=g.ox+p.x-g.p.x;view.oy=g.oy+p.y-g.p.y;constrain();
   } else if(g.action==='circle'){
     g.last=p;
@@ -568,16 +575,28 @@ function release(e,aborted) {
   if(!gesture || gesture.id!==e.pointerId)return;
   const g=gesture,p=local(e);
   gesture=null;canvas.classList.remove('panning');
-  if(aborted){cancel();return}
+  if(aborted){
+    if(g.action==='region'&&regionDraft){Object.assign(regionDraft,{x:g.region.x,y:g.region.y,metres:g.region.metres});fillRegion()}
+    cancel();return;
+  }
+  if(g.action==='region')return;
   if(g.action==='circle'){
     if(g.moved)dropCircle(g,p);else schedulePaint();
     return;
   }
   if(g.action==='pan'){
-    if(!g.moved&&g.button===0){if(listing())tapRegion(p);else if(zone)tapEnemy(p)}
+    if(!g.moved&&g.button===0){
+      // A tap beside the circle brings it there.
+      if(mode==='edit'){if(inside(p))placeRegion(regionAt(world(p).x,world(p).y,regionDraft.metres))}
+      else if(listing())tapRegion(p);else if(zone)tapEnemy(p)}
     return;
   }
-  if(g.action==='place'){if(!g.moved && inside(p))openForm(world(p));return}
+  if(g.action==='place'){
+    const drawn=sketch,at=world(p);
+    sketch=null;
+    if(drawn)placeRegion(drawn);else if(inside(p))placeRegion(regionAt(at.x,at.y,regionDraft?.metres));
+    return;
+  }
   if(zone){zoneGesture(pending||world(g.p),pending||g.moved?world(p):null);return}
   if(g.action==='adjust'){
     preview=null;
@@ -592,7 +611,7 @@ function release(e,aborted) {
 }
 canvas.addEventListener('pointerup',e=>release(e,false));
 canvas.addEventListener('pointercancel',e=>release(e,true));
-canvas.addEventListener('pointerleave',()=>{if(hover){hover=null;schedulePaint()}});
+canvas.addEventListener('pointerleave',()=>{if(hover||ghost){hover=ghost=null;schedulePaint()}});
 canvas.addEventListener('lostpointercapture',e=>{if(touches.has(e.pointerId))release(e,true)});
 canvas.addEventListener('wheel',e=>{
   if(gesture || !e.deltaY)return;
@@ -645,7 +664,11 @@ document.querySelectorAll('dialog').forEach(dialog=>dialog.onclick=e=>{
 });
 document.addEventListener('keydown',e=>{
   if(document.querySelector('dialog[open]') || e.target.closest('select,input'))return;
-  if(e.key==='Escape'){directoryPin=null;cancel();changeMode(zone||browsing?'pan':'draw');return}
+  if(e.key==='Escape'){
+    if(placing())return closeEditor();
+    directoryPin=null;cancel();changeMode(zone||browsing?'pan':'draw');return;
+  }
+  if(placing()&&(e.ctrlKey||e.metaKey||e.code==='KeyD'||e.code==='KeyM'))return;
   if(e.ctrlKey||e.metaKey){
     if(e.code==='KeyZ'){e.preventDefault();undo()}
     return;
@@ -659,6 +682,10 @@ document.addEventListener('keydown',e=>{
   const delta={ArrowLeft:[-1,0],ArrowRight:[1,0],ArrowUp:[0,-1],ArrowDown:[0,1]}[e.key];
   if(delta) {
     e.preventDefault();
+    if(mode==='edit'){
+      const step=e.shiftKey?.25:1;
+      placeRegion(regionAt(regionDraft.x+step*delta[0],regionDraft.y+step*delta[1],regionDraft.metres));return;
+    }
     const amount=e.shiftKey?2:15;
     keyCursor=keyCursor||world({x:view.w/2,y:view.h/2});
     keyCursor={x:clamp(keyCursor.x+amount*delta[0],0,SIZE),y:clamp(keyCursor.y+amount*delta[1],0,SIZE)};
@@ -669,34 +696,8 @@ document.addEventListener('keydown',e=>{
   }
   if(e.key==='Enter' && keyCursor){
     e.preventDefault();
-    if(mode==='register')openForm(keyCursor);else if(listing())tapRegion(screen(keyCursor));else if(zone)zoneGesture(pending||keyCursor,pending?keyCursor:null);else if(pending)finish(pending,keyCursor);else start(keyCursor);
+    if(mode==='register')placeRegion(regionAt(keyCursor.x,keyCursor.y));else if(listing())tapRegion(screen(keyCursor));else if(zone)zoneGesture(pending||keyCursor,pending?keyCursor:null);else if(pending)finish(pending,keyCursor);else start(keyCursor);
   }
-});
-function beginRegistration(){
-  cancel();changeMode('register');
-  if(small())canvas.scrollIntoView({block:'center'});
-}
-let picked=null,again=false,saving=false;
-function openForm(p){
-  picked={x:+p.x.toFixed(2),y:+p.y.toFixed(2)};
-  const cell=String.fromCharCode(65+Math.min(7,Math.floor(p.x/125)))+' · '+String.fromCharCode(73+Math.min(7,Math.floor(p.y/125)));
-  $('mapPosition').textContent=maps[map].name+'   /   '+cell+' 구역';
-  $('formError').hidden=true;
-  $('addTitle').textContent=zone?'자기장 자리 등록':'낙하 지역 등록';
-  $('spotName').placeholder=zone?'예) 북쪽 바위 능선':'예) 포친키 남쪽 빨간집';
-  $('capacity').closest('fieldset').hidden=zone;
-  showSize();scopeChange();
-  $('addBox').showModal();$('spotName').focus();
-  schedulePaint();
-}
-$('register').onclick=beginRegistration;
-$('stopAdding').onclick=()=>{cancel();changeMode(zone||browsing?'pan':'draw')};
-$('pickAgain').onclick=()=>{again=true;$('addBox').close()};
-$('addBox').addEventListener('close',()=>{
-  picked=null;
-  if(again){again=false;beginRegistration()}
-  else changeMode(zone||browsing?'pan':'draw');
-  schedulePaint();
 });
 function switchPlans(){
   cancel();changeMode('draw');browsing=false;refresh();reveal(current());
@@ -750,7 +751,7 @@ function landing(){
   if(zone)setPlanner(false);
   loadMap(shared?.map||'erangel',shared);
 }
-setupRegions();setupZones();setupPhases();setupMapList();
+setupRegions();setupEditor();setupZones();setupPhases();setupMapList();
 landing();
 window.addEventListener('hashchange',landing);
 new ResizeObserver(()=>{

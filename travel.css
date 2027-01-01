@@ -76,13 +76,30 @@
  .phaseRow{gap:7px}.phaseRow select{font-size:.8rem;padding-inline:3px}.phaseRow label,#phaseSettings{font-size:.79rem}#phaseSettings{padding-inline:7px}
  #radii{gap:8px 10px}#radii input{width:70px}#radii label{font-size:.85rem;gap:4px}
 }
-#sizePreview{position:relative;height:150px;border:1px solid #3e4550;border-radius:8px;overflow:hidden;background-size:1200px;background-repeat:no-repeat;background-color:#0b1420;touch-action:none;cursor:ew-resize}
-#sizePreview i{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);border:2px solid #68f2b2;background:#68f2b233;border-radius:50%}
-#sizePreview:after{content:"";position:absolute;left:50%;top:50%;width:6px;height:6px;margin:-3px;border-radius:50%;background:#fff;box-shadow:0 0 0 1.5px #10151d}
-.sizeRow{display:flex;align-items:center;gap:12px;margin-top:9px}
-.sizeRow input[type=range]{flex:1;min-width:0;accent-color:#68f2b2}
-.sizeRow label{display:flex;align-items:center;gap:6px;font-size:.9rem;font-weight:650;color:#c8d0dc;white-space:nowrap}
-#spotMetres{width:70px;padding:7px;background:#101419;border:1px solid #3e4550;border-radius:7px;color:#fff;text-align:right;font-weight:700}
+/* Region editor */
+aside.editing>:not(#editor){display:none!important}
+.stage:has(.adding) #flightLegend{display:none}
+#editor{flex:1;min-height:0;overflow-y:auto;padding:18px var(--pad) 20px;scrollbar-width:thin}
+#editor .modalHead{margin-bottom:10px}
+#spotForm .field,#spotForm fieldset{margin-top:14px;font-size:.92rem}
+#spotForm .field input{padding:10px 12px;margin-top:6px}
+#spotForm #scope label{padding:10px}
+#sizeRow{display:flex;align-items:center;gap:7px;margin-top:12px;font-size:.92rem;font-weight:660}
+#sizeRow>span{margin-right:auto}
+#sizeRow label{display:flex;align-items:center;gap:5px;color:#c8d0dc}
+#sizeRow button{width:34px;height:34px;border-radius:7px;background:#252b34;border:1px solid #414957;color:#dfe6f0}
+#sizeRow button:hover{background:#323a46}
+#sizeRow i{width:15px;height:15px}
+#spotMetres{width:72px;height:34px;padding:0 8px;background:#101419;border:1px solid #3e4550;border-radius:7px;color:#8effce;text-align:right;font-weight:750;font-size:1rem}
+.editorActions{display:flex;gap:9px;margin-top:16px}
+.editorActions .primary{margin:0;flex:1}
+#resetDraft{height:45px;padding:0 16px;border-radius:8px;background:#2a313c;border:1px solid #434c5a;color:#dfe6f0;font-weight:700}
+#resetDraft:hover{background:#38414e}
+.regionButtons button[data-act="edit"]{color:#9fd8ff;border-color:#3d607c}
+@media(max-width:860px){
+ .stage:has(.adding){position:sticky;top:0;z-index:6;height:clamp(270px,44dvh,480px)}
+ #editor{overflow:visible;width:100%}
+}
 #confirmPassField{margin-top:14px}
 #confirmError{margin-top:10px;color:#ffb199;font-size:.9rem;font-weight:620}
 #confirmPassField:not([hidden]){display:block;font-weight:660;font-size:.96rem}

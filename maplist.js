@@ -51,14 +51,14 @@ function drawDirectory(){
   if(!pin)return;
   const {s,p}=pin;
   const near=sorted.filter(t=>distance(screen(t.stops[0].point),p)<=18).map(t=>t.id);
-  const key=[s.id,excludedView,...near].join('-');
+  const key=[s.id,excludedView,s.name,s.nickname,s.capacity,s.radius,...near].join('-');
   if(key!==panel.dataset.key){
     panel.dataset.key=key;panel.dataset.region=s.id;
     panel.innerHTML='<div><strong>'+esc(s.name)+'</strong><button aria-label="지역 닫기" data-dismiss>×</button></div>'+
       '<small>'+(s.nickname?(s.local?'로컬':'공개')+' · '+esc(s.nickname):zone?'기본 자리':s.roofs?'건물군 '+s.roofs.length+'동':'기본 지역')+
       (zone?'':' · '+s.capacity+'인 권장')+(s.radius?' · 반경 '+s.radius+'m':'')+'</small><div>'+
       '<button class="pinAction '+(excludedView?'restore':'')+'" data-act="toggle">'+(excludedView?'제외 해제':'추천 제외')+'</button>'+
-      '<button data-closer>확대</button>'+
+      (s.nickname?'<button data-act="edit">수정</button>':'')+'<button data-closer>확대</button>'+
       (near.length>1?'<button title="붙어 있는 다른 지역 선택" data-cycle="'+near[(near.indexOf(s.id)+1)%near.length]+'">다음</button>':'')+'</div>';
   }
   const top=p.y<panel.offsetHeight+88?p.y+22:p.y-panel.offsetHeight-22;
@@ -81,7 +81,7 @@ function setupMapList(){
   });
   $('regionPop').onclick=e=>{
     const btn=e.target.closest('button');if(!btn)return;
-    if(btn.dataset.act){directoryPin=null;handleRegion(btn)}
+    if(btn.dataset.act)handleRegion(btn);
     else if(btn.dataset.cycle)showRegion(btn.dataset.cycle);
     else if(btn.hasAttribute('data-closer'))showRegion(directoryPin,true);
     else{directoryPin=null;schedulePaint()}

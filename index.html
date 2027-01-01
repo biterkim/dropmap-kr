@@ -10,19 +10,20 @@
   <link rel="preload" href="./assets/pretendard.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="./style.css?v=80470b7301">
   <link rel="stylesheet" href="./planners.css?v=836e0c3a56">
-  <link rel="stylesheet" href="./travel.css?v=ef3f9e3868">
+  <link rel="stylesheet" href="./travel.css?v=c83fe0cbca">
   <script defer src="./grids.js?v=0ad4ac87c7"></script>
   <script defer src="./navigation.js?v=11c5556098"></script>
-  <script defer src="./maplist.js?v=adaba41467"></script>
+  <script defer src="./maplist.js?v=f2b8411411"></script>
   <script defer src="./phases.js?v=20e1d3b8b8"></script>
   <script defer src="./places.js?v=0a62ae2726"></script>
   <script defer src="./vehicles.js?v=19e3803b13"></script>
   <script defer src="./planner.js?v=f02c7ab777"></script>
   <script defer src="./zones.js?v=a88755e5d5"></script>
   <script defer src="./safety.js?v=827479aa57"></script>
-  <script defer src="./regions.js?v=e60386a3ba"></script>
-  <script defer src="./circle.js?v=40e2fd791c"></script>
-  <script defer src="./app.js?v=7bde8d7653"></script>
+  <script defer src="./regions.js?v=fbba9d496d"></script>
+  <script defer src="./editor.js?v=1d20500e9d"></script>
+  <script defer src="./circle.js?v=b4fcaa6cc2"></script>
+  <script defer src="./app.js?v=bfe43453e8"></script>
 </head>
 <body>
   <header>
@@ -57,7 +58,7 @@
         <button id="undo" class="square" title="실행 취소 (Ctrl+Z)" aria-label="실행 취소"><i data-icon="undo"></i></button>
         <button id="reset" class="square" title="경로 초기화" aria-label="경로 초기화"><i data-icon="reset"></i></button>
       </div>
-      <div id="placing" class="floating" hidden><i data-icon="pin"></i>등록할 위치를 지도에서 선택하세요<button id="stopAdding">취소</button></div>
+      <div id="placing" class="floating" hidden><i data-icon="pin"></i><span id="placingText"></span><button id="stopAdding">취소</button></div>
       <div class="zoneTools floating" id="zoneTools" hidden>
         <button data-tool="now"><i></i>현재 원</button><button data-tool="next"><i></i>다음 원</button>
         <button data-tool="me"><i></i>내 위치</button><button data-tool="dest"><i></i>목적지</button><button data-tool="avoid"><i></i>적 위치</button>
@@ -152,6 +153,29 @@
       <p id="syncNotice" role="status" hidden></p>
       <div id="list"></div>
       <div class="tip"><i data-icon="mouse"></i><span id="tip"></span></div>
+      <section id="editor" aria-labelledby="addTitle" hidden>
+        <form id="spotForm">
+          <div class="modalHead"><h2 id="addTitle">지역 등록</h2><button type="button" id="closeEditor" class="square" aria-label="닫기"><i data-icon="close"></i></button></div>
+          <div class="positionRow"><i data-icon="pin"></i><strong id="mapPosition"></strong><button type="button" id="redraw">다시 그리기</button></div>
+          <div id="sizeRow" role="group" aria-label="지역 크기"><span>크기 (반경)</span><button type="button" data-step="-10" aria-label="10m 줄이기"><i data-icon="minus"></i></button><label><input id="spotMetres" type="number" inputmode="numeric" min="10" max="1000" step="1" required aria-label="지역 반경 (m)">m</label><button type="button" data-step="10" aria-label="10m 늘리기"><i data-icon="plus"></i></button></div>
+          <label class="field">지역 이름<input id="spotName" type="text" autocomplete="off" maxlength="24" required></label>
+          <fieldset><legend>권장 인원</legend><div id="capacity">
+            <label><input type="radio" name="seats" value="1" checked><span>1인</span></label>
+            <label><input type="radio" name="seats" value="2"><span>2인</span></label>
+            <label><input type="radio" name="seats" value="3"><span>3인</span></label>
+            <label><input type="radio" name="seats" value="4"><span>4인</span></label>
+          </div></fieldset>
+          <label class="field">등록자 닉네임<input id="nickname" type="text" placeholder="게임에서 쓰는 닉네임" maxlength="16" required autocomplete="off"></label>
+          <fieldset><legend>공개 범위</legend><div id="scope">
+            <label><input type="radio" name="scope" value="local" checked>개인 로컬</label>
+            <label><input type="radio" name="scope" value="public">전체 공개</label>
+          </div></fieldset>
+          <label class="field" id="lockField" hidden>수정·삭제 비밀번호 (선택)<input id="spotPass" type="password" autocomplete="new-password" minlength="4" maxlength="32" placeholder="4~32자"></label>
+          <p id="consent" class="consent"></p>
+          <p role="alert" id="formError" hidden></p>
+          <div class="editorActions"><button type="button" id="resetDraft" hidden>원래대로</button><button id="submitPlace" type="submit" class="primary">등록</button></div>
+        </form>
+      </section>
     </aside>
   </main>
   <dialog id="phaseBox" aria-labelledby="phaseTitle">
@@ -162,32 +186,6 @@
       <div id="phaseError" role="alert" hidden></div>
       <p class="phaseSources">기본값은 8×8km 맵 일반전의 시작 반경 5,820m에 <a href="https://pubg.innerpulse.net/zones/" target="_blank" rel="noopener">페이즈별 비율</a>을 곱한 근삿값입니다. 경쟁전이나 패치로 크기가 다르면 직접 수정하세요.</p>
       <div class="phaseActions"><button type="button" id="resetRadii">기본값으로 초기화</button><button class="primary" type="submit">설정 저장</button></div>
-    </form>
-  </dialog>
-  <dialog id="addBox" aria-labelledby="addTitle">
-    <form id="spotForm">
-      <div class="modalHead"><h2 id="addTitle">지역 등록</h2><button type="button" class="square" aria-label="닫기" data-close><i data-icon="close"></i></button></div>
-      <div class="positionRow"><i data-icon="pin"></i><strong id="mapPosition"></strong><button type="button" id="pickAgain">위치 변경</button></div>
-      <label class="field">지역 이름<input id="spotName" type="text" autocomplete="off" placeholder="예) 포친키 남쪽 빨간집" maxlength="24" required></label>
-      <fieldset><legend>권장 인원</legend><div id="capacity">
-        <label><input type="radio" name="seats" value="1" checked><span>1인</span></label>
-        <label><input type="radio" name="seats" value="2"><span>2인</span></label>
-        <label><input type="radio" name="seats" value="3"><span>3인</span></label>
-        <label><input type="radio" name="seats" value="4"><span>4인</span></label>
-      </div></fieldset>
-      <fieldset><legend>지역 크기 (반경)</legend>
-        <div id="sizePreview" aria-hidden="true"><i></i></div>
-        <div class="sizeRow"><input id="spotSize" type="range" min="10" max="400" step="10" value="80" aria-label="지역 반경 조절"><label><input id="spotMetres" type="number" inputmode="numeric" min="10" max="400" step="1" value="80" required aria-label="지역 반경 (m)">m</label></div>
-      </fieldset>
-      <label class="field">등록자 닉네임<input id="nickname" type="text" placeholder="게임에서 쓰는 닉네임" maxlength="16" required autocomplete="off"></label>
-      <fieldset><legend>공개 범위</legend><div id="scope">
-        <label><input type="radio" name="scope" value="local" checked>개인 로컬</label>
-        <label><input type="radio" name="scope" value="public">전체 공개</label>
-      </div></fieldset>
-      <label class="field" id="lockField" hidden>삭제 비밀번호 (선택)<input id="spotPass" type="password" autocomplete="new-password" minlength="4" maxlength="32" placeholder="4~32자"></label>
-      <p id="consent" class="consent"></p>
-      <p role="alert" id="formError" hidden></p>
-      <button id="submitPlace" type="submit" class="primary">전체 공개로 등록</button>
     </form>
   </dialog>
   <dialog id="confirmBox" aria-labelledby="confirmTitle">
@@ -207,7 +205,7 @@
       <p><strong>목적지</strong>를 누르고 지도에 찍으면 그곳까지의 경로가 목록 맨 위에 나옵니다. 다시 찍으면 옮겨지고, 깃발이나 목적지 지우기를 누르면 사라집니다.</p>
       <p>수축까지 남은 초를 입력하면 예상 소요 시간과 비교합니다. 보행과 주행은 지도 기반 추정이며 정차, 지형의 고저차, 건물 충돌, 실시간 원 이동은 반영하지 않습니다.</p>
       <p>에란겔·미라마·태이고는 원본의 흰색 한글 표기를 기본 자리로 사용합니다. 다른 맵에서는 직접 등록한 자리를 추천합니다.</p></section>
-    <section><h3><i data-icon="pin"></i>지역 관리</h3><p>지역 목록에서 지도에 표시된 군집을 눌러 추천 제외를 선택하세요. 제외 지역을 열면 제외한 지역이 모두 빨갛게 표시되고, 누르면 제외를 해제할 수 있습니다. 사용자 지역 전체 제외는 로컬과 공개 등록지를 함께 숨깁니다. 제외 설정은 이 브라우저에 저장됩니다.</p><p>개인 로컬은 이 브라우저에서만 보입니다. 전체 공개는 누구나 보고 평가할 수 있습니다. 공개할 때 삭제 비밀번호를 정하면 비밀번호를 아는 사람만 지울 수 있습니다. 같은 평가를 다시 누르면 취소됩니다.</p></section>
+    <section><h3><i data-icon="pin"></i>지역 관리</h3><p>지역 목록에서 지도에 표시된 군집을 눌러 추천 제외를 선택하세요. 제외 지역을 열면 제외한 지역이 모두 빨갛게 표시되고, 누르면 제외를 해제할 수 있습니다. 사용자 지역 전체 제외는 로컬과 공개 등록지를 함께 숨깁니다. 제외 설정은 이 브라우저에 저장됩니다.</p><p>개인 로컬은 이 브라우저에서만 보입니다. 전체 공개는 누구나 보고 평가할 수 있습니다. 공개할 때 비밀번호를 정하면 비밀번호를 아는 사람만 고치거나 지울 수 있습니다. 같은 평가를 다시 누르면 취소됩니다.</p></section>
     <section><h3><i data-icon="pen"></i>비행 경로 그리기</h3>
       <p>맵을 선택한 뒤 비행기가 오는 쪽에서 나가는 쪽까지 드래그하세요. 시작점과 끝점을 차례로 눌러도 됩니다. 양 끝의 원을 끌어 경로를 수정할 수 있어요.</p></section>
     <section><h3><i data-icon="pin"></i>낙하 위치 확인하기</h3>
@@ -221,7 +219,7 @@
       <p>소도시는 지도에서 건물 3동 이상이 모여 있는 곳입니다. 3~4동은 1인, 5동 이상은 2인으로 추정했습니다. 지명과 방위는 위치를 설명하는 용도입니다.</p>
       <p>지역 목록에서 소도시를 선택하거나 지도에서 팀원 번호를 누르면 건물 위치를 원으로 표시합니다. 번호를 다시 누르면 팀 위치로 돌아갑니다.</p>
       <p>짤파밍은 소도시와 사용자가 등록한 1~2인 지역에 팀원을 배정합니다. 가장 먼 두 파밍지 사이도 1.2km 이내입니다. 한곳 파밍은 권장 인원이 팀 규모 이상인 지역을 표시합니다.</p>
-      <p>지역 등록을 누르고 지도에서 위치를 찍은 뒤 이름, 권장 인원, 닉네임과 지역 크기를 입력하세요. 크기는 미리보기를 끌거나 슬라이더로 조절합니다. 지역 목록에서는 비행선 밖의 지점도 확인할 수 있습니다.</p></section>
+      <p>지역 등록을 누르고 지도를 끌면 끈 만큼의 크기로 원이 놓입니다. 원을 끌면 이동하고 테두리의 흰 점을 끌면 크기가 바뀝니다. 원 바깥을 누르면 그곳으로 옮겨집니다. 이름과 권장 인원은 지도를 보면서 입력하세요. 등록한 지역은 지역 목록이나 지도에서 수정을 눌러 같은 방식으로 고칩니다. 휴대폰에서는 두 손가락으로 지도를 움직입니다. 지역 목록에서는 비행선 밖의 지점도 확인할 수 있습니다.</p></section>
     <section><h3><i data-icon="hand"></i>지도 조작하기</h3>
       <p>마우스 휠이나 두 손가락으로 확대하고 손바닥 도구 또는 우클릭 드래그로 이동하세요. 네 모서리 버튼을 누르면 맵 전체가 보입니다.</p>
       <p class="hotkeys"><kbd>D</kbd> 그리기 <kbd>M</kbd> 이동 <kbd>Esc</kbd> 취소 <kbd>Ctrl Z</kbd> 되돌리기</p></section>

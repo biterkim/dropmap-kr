@@ -280,6 +280,7 @@ function zoneWarning(active){
 }
 function setPlanner(next){
   if(zone===next)return;
+  closeEditor(false);
   if(!zone)Object.assign(activeHistory(),{route,example,chosen:browsing?null:chosen});
   zone=next;chosen=null;browsing=false;cancel();
   document.body.classList.toggle('inZone',zone);

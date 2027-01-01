@@ -48,6 +48,7 @@ function regionButtons(s){
     ${s.nickname?vote(1,'추천',s.up||0)+vote(-1,'비추천',s.down||0):''}
     <button data-act="toggle">${block?'제외 해제':'추천 제외'}</button>
     ${s.local?'<button data-act="publish">전체 공개</button>':''}
+    ${s.nickname?'<button data-act="edit">수정</button>':''}
     ${s.nickname?'<button data-act="delete">삭제</button>':''}
   </div>`;
 }
@@ -119,62 +120,6 @@ async function sendPlace(values){
   if(!res.ok)throw new Error(data.error||'요청을 처리하지 못했습니다.');
   return data;
 }
-const lockNote='삭제하려면 비밀번호가 필요합니다. 비워 두면 운영자만 삭제할 수 있고, 잊은 비밀번호는 찾을 수 없습니다.';
-function checkPass(text){
-  if(text&&(text.length<4||text.length>32))throw new Error('삭제 비밀번호는 4~32자로 입력하세요.');
-  return text;
-}
-const SIZE_MIN=10,SIZE_MAX=400,SIZE_START=80;
-const spotSize=()=>clamp(Math.round(+$('spotSize').dataset.metres||SIZE_START),SIZE_MIN,SIZE_MAX);
-// The preview always covers 8000 m in 1200 px, so the circle is drawn to scale on the map.
-function showSize(metres=spotSize(),typing=false){
-  const n=clamp(Math.round(metres),SIZE_MIN,SIZE_MAX),ring=$('sizePreview').firstElementChild,width=1200;
-  $('spotSize').dataset.metres=$('spotSize').value=n;
-  if(!typing)$('spotMetres').value=n;
-  ring.style.width=ring.style.height=2*n*width/8000+'px';
-  if(picked){
-    const box=$('sizePreview');
-    box.style.backgroundImage='url(./assets/'+map+'.webp)';
-    box.style.backgroundPosition='calc(50% + '+(500-picked.x)*width/1000+'px) calc(50% + '+(500-picked.y)*width/1000+'px)';
-  }
-  schedulePaint();
-}
-function scopeChange(){
-  const personal=document.querySelector('input[name=scope]:checked').value==='local';
-  const lock=supports('password');
-  $('lockField').hidden=personal||!lock;
-  $('spotPass').disabled=personal||!lock;
-  $('consent').textContent=personal?'이 브라우저에만 저장됩니다. 지역 목록에서 나중에 전체 공개로 바꿀 수 있습니다.':
-    '지역과 닉네임이 모두에게 공개되고 누구나 평가할 수 있습니다. '+(lock?lockNote:'공개 서버가 아직 업데이트되지 않아 지역 크기와 삭제 비밀번호는 저장되지 않으며, 누구나 삭제할 수 있습니다.');
-  $('submitPlace').textContent=personal?'개인 로컬로 등록':'전체 공개로 등록';
-}
-async function saveRegion(e){
-  e.preventDefault();
-  if(saving||!picked)return;
-  const dir=directory(),fd=new FormData(e.target),personal=fd.get('scope')==='local';
-  const values={...picked,map,kind:kind(),name:$('spotName').value.trim(),nickname:$('nickname').value.trim(),capacity:zone?1:Number(fd.get('seats')),radius:spotSize()};
-  saving=true;$('submitPlace').disabled=true;$('pickAgain').disabled=true;$('formError').hidden=true;
-  try{
-    if(![values.name,values.nickname].every(s=>/^[\p{L}\p{N}_.()\- ]+$/u.test(s)&&/[\p{L}\p{N}]/u.test(s)))throw new Error('지역명과 닉네임에 글자나 숫자를 입력하세요. 특수문자는 _ . ( ) - 만 허용됩니다.');
-    let id;
-    if(personal){
-      const rows=localRows(dir);
-      if(rows.some(p=>distance(p,values)<5))throw new Error('40m 안에 로컬 등록지가 이미 있습니다.');
-      const row={...values,local:true,id:Date.now(),up:0,down:0};
-      writeSetting('local-'+dir,[...rows,row],true);id='l'+row.id;
-    }else{
-      const password=supports('password')?checkPass($('spotPass').value):'';
-      const {place}=await sendPlace(password?{...values,password}:values);
-      (community[dir]??=[]).push(place);id='u'+place.id;
-    }
-    if(dir!==directory())return;
-    $('spotName').value=$('spotPass').value='';showSize(SIZE_START);$('scope').querySelector('[value=local]').checked=true;
-    scopeChange();$('addBox').close();
-    openDirectory(personal?'local':'shared',id);reveal(current(),true);
-    notify(personal?'이 브라우저에 저장했습니다.':'지역을 전체 공개로 등록했습니다.');
-  }catch(err){$('formError').textContent=err.message;$('formError').hidden=false}
-  finally{saving=false;$('submitPlace').disabled=false;$('pickAgain').disabled=false}
-}
 // With `run` the dialog stays open until the action succeeds, so a wrong password can be corrected.
 function confirmRegion(title,copy,label,{password='',run=null}={}){
   $('confirmTitle').textContent=title;$('confirmText').textContent=copy;
@@ -182,17 +127,20 @@ function confirmRegion(title,copy,label,{password='',run=null}={}){
   go.textContent=label;go.disabled=false;
   $('confirmPassField').hidden=!password;$('confirmPassField').firstElementChild.textContent=password;
   field.value='';error.hidden=true;
-  box.returnValue='';box.showModal();
+  box.showModal();
   if(password)field.focus();
-  go.onclick=async()=>{
-    if(go.disabled)return;
-    go.disabled=true;error.hidden=true;
-    try{await run?.(field.value);box.close('yes')}
-    catch(err){error.textContent=err.message;error.hidden=false;if(password)field.select()}
-    finally{go.disabled=false}
-  };
   field.onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing){e.preventDefault();go.click()}};
-  return new Promise(resolve=>box.addEventListener('close',()=>{field.value='';resolve(box.returnValue==='yes')},{once:true}));
+  return new Promise(resolve=>{
+    // Browsers may deliver `close` late, so success answers straight away and `close` covers cancelling.
+    box.onclose=()=>{field.value='';resolve(false)};
+    go.onclick=async()=>{
+      if(go.disabled)return;
+      go.disabled=true;error.hidden=true;
+      try{await run?.(field.value);resolve(true);box.close()}
+      catch(err){error.textContent=err.message;error.hidden=false;if(password)field.select()}
+      finally{go.disabled=false}
+    };
+  });
 }
 let mutating=false;
 async function handleRegion(btn){
@@ -208,11 +156,23 @@ async function handleRegion(btn){
       const restore=excluded().includes(id);
       if(directoryPin===id)directoryPin=null;
       setExclusion(dir,id,restore);notify(restore?'추천 제외를 해제했습니다.':'이 지역을 추천에서 제외했습니다.');
+    }else if(action==='edit'&&s.nickname){
+      if(!s.local&&!supports('edit')){notify('공개 서버가 업데이트된 뒤에 수정할 수 있습니다.');return}
+      let password='';
+      if(!s.local&&!await confirmRegion('지역 수정','‘'+s.name+'’ 지역을 수정하려면 비밀번호를 입력하세요.'+(s.locked?'':' 비밀번호 없이 등록된 지역이라 운영자만 수정할 수 있습니다.'),'수정 시작',{
+        password:s.locked?'비밀번호':'운영자 비밀번호',
+        run:async text=>{
+          if(!text)throw new Error('비밀번호를 입력하세요.');
+          await sendPlace({...address,action:'check',password:text});password=text;
+        }
+      }))return;
+      openEditor(regionAt(s.point.x,s.point.y,regionRadius(s)*8),s,password);
+      return;
     }else if(action==='delete'&&s.nickname){
       const scope=s.local?'이 브라우저에서':'모든 사용자의 공개 목록에서';
       const lock=!s.local&&supports('password');
       const ok=await confirmRegion('등록 지역 삭제',s.name+' 지역을 '+scope+' 삭제합니다. 되돌릴 수 없습니다.'+(lock&&!s.locked?' 비밀번호 없이 등록된 지역이라 운영자만 삭제할 수 있습니다.':''),'삭제',{
-        password:lock?(s.locked?'삭제 비밀번호':'운영자 비밀번호'):'',
+        password:lock?(s.locked?'비밀번호':'운영자 비밀번호'):'',
         run:async password=>{
           if(s.local)return writeSetting('local-'+dir,localRows(dir).filter(r=>r.id!==key),true);
           if(lock&&!password)throw new Error('비밀번호를 입력하세요.');
@@ -225,7 +185,7 @@ async function handleRegion(btn){
     }else if(action==='publish'&&s.local){
       const lock=supports('password');let place;
       const ok=await confirmRegion('전체 공개로 전환','‘'+s.name+'’ 위치와 등록자 닉네임 ‘'+s.nickname+'’이 공개되고 누구나 평가할 수 있습니다. '+(lock?lockNote:'공개 서버가 아직 업데이트되지 않아 누구나 삭제할 수 있습니다.'),'전체 공개',{
-        password:lock?'삭제 비밀번호 (선택, 4~32자)':'',
+        password:lock?'수정·삭제 비밀번호 (선택, 4~32자)':'',
         run:async text=>{
           const password=checkPass(text),values={map:address.map,kind:address.kind,x:s.point.x,y:s.point.y,capacity:s.capacity,name:s.name,nickname:s.nickname};
           if(s.radius)values.radius=s.radius;
@@ -260,18 +220,6 @@ async function handleRegion(btn){
   finally{mutating=false;btn.disabled=false}
 }
 function setupRegions(){
-  $('scope').onchange=scopeChange;scopeChange();
-  $('spotForm').onsubmit=saveRegion;
-  $('spotSize').oninput=e=>showSize(e.target.valueAsNumber);
-  $('spotMetres').oninput=e=>{const n=e.target.valueAsNumber;if(n>=SIZE_MIN&&n<=SIZE_MAX)showSize(n,true)};
-  $('spotMetres').onchange=()=>showSize();
-  // Dragging on the preview sets the edge of the circle.
-  $('sizePreview').onpointerdown=$('sizePreview').onpointermove=e=>{
-    if(!e.buttons)return;
-    if(e.type==='pointerdown')e.currentTarget.setPointerCapture(e.pointerId);
-    const r=e.currentTarget.getBoundingClientRect();
-    showSize(Math.hypot(e.clientX-r.left-r.width/2,e.clientY-r.top-r.height/2)*8000/1200);
-  };
   $('openExcluded').onclick=()=>openDirectory(browsing&&$('regionFilter').value==='excluded'?'all':'excluded');
   $('hideUsers').onchange=e=>{writeSetting('hide-user',e.target.checked);refresh();if(!browsing)reveal(current())};
   $('placeSearch').oninput=()=>{directoryPin=null;sizeView(true);refresh();if(sorted.length===1){directoryPin=chosen;reveal(current())}};
