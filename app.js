@@ -737,8 +737,12 @@ $('includeSpot').onclick=()=>{
   if(!spot || !route)return;
   if(spot.km>range+1e-10){notify('비행 경로에서 '+range+'km 밖에 있는 지역입니다.');return}
   const nearby=nearbyPlaces();
-  const useSplit=team>1 && spot.capacity<=2;
-  const match=Planner.plans(nearby,team,useSplit,$('sort').value,spot.id,null,vehiclePool(),carCount())[0];
+  const spreadFirst=split===true||spot.capacity<=2||spot.capacity<team,cars=vehiclePool();
+  let useSplit,match;
+  for(useSplit of team===1?[false]:[spreadFirst,!spreadFirst]){
+    match=Planner.plans(nearby,team,useSplit,$('sort').value,spot.id,null,cars,carCount())[0];
+    if(match)break;
+  }
   if(!match){notify(vehicleMode()?'이 지역에서 차량 확보가 가능한 조합이 없습니다.':'이 지역과 함께 내릴 수 있는 조합이 없습니다.');return}
   split=useSplit;browsing=false;cancel();changeMode('draw');
   sizeView(true);refresh(match.id);choose(match.id);

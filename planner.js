@@ -58,8 +58,12 @@ const Planner = (() => {
       p.members.push(n++);
       for(const other of stops)spread=Math.max(spread,distance(p.point,other.point)*KM/SIZE);
     }
-    for(let round=2;n<=team && round<=4;round++){
-      for(const p of stops)if(p.capacity>=round && n<=team)p.members.push(n++);
+    // The recommended size is a maximum. Everyone left over joins the place with the most room.
+    while(n<=team){
+      const open=stops.filter(p=>p.members.length<p.capacity);
+      if(!open.length)break;
+      const filled=p=>(p.members.length+1)/p.capacity;
+      open.reduce((a,b)=>filled(b)<filled(a)?b:a).members.push(n++);
     }
     const min=Math.min(...stops.map(s=>s.km)),max=Math.max(...stops.map(s=>s.km));
     const main=stops.find(s=>s.nickname) || stops.find(s=>!s.group) || stops[0];
@@ -68,7 +72,8 @@ const Planner = (() => {
     const name=stops.length===1?main.name:!main.group?main.name+' 주변':
       same?main.group+' 외곽':groups.slice(0,2).join(' · ')+' 일대';
     const slack=stops.reduce((n,s)=>n+s.capacity,0)-team;
-    const score=(team-stops.length)*5 + slack*.34 + Math.abs((max+min)/2-1.1)*.6
+    // Spare room costs little at one shared place and nothing when the team spreads out.
+    const score=(team-stops.length)*5 + (stops.length===1?slack*.1:0) + Math.abs((max+min)/2-1.1)*.6
       + spread*2 + (max-min)*.3 - (main.nickname?.45:0) - (stops.length===1?main.priority*.16:0);
     return {id:stops.map(p=>p.id).sort().join('.'), name,stops,spread,min,max,score,risk:riskFor(min),same};
   }
@@ -156,7 +161,7 @@ const Planner = (() => {
       return cache.get(key);
     }
     const combos=new Map();
-    const pool=available.filter(p=>team===1 || !split ? p.capacity>=team : p.capacity<=2);
+    const pool=split&&team>1?available:available.filter(p=>p.capacity>=team);
     const add=items=>{
       const plan=evaluate(items);if(plan)combos.set(plan.id,plan);
     };
